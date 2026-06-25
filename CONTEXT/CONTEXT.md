@@ -12,6 +12,17 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 - **External monitor** — A 27" 1440p 300 Hz ASUS TUF VG27AQM5A on a VESA arm (planned).
 - **Ultrawide** — A 1080p 75 Hz ultrawide (~32–34") also in use.
 
+## Software tools
+
+- **NVIDIA App** — NVIDIA's newer unified app (replaces GeForce Experience). Used for driver updates and some game settings.
+- **NVIDIA Control Panel** — NVIDIA's classic 3D settings UI (power management mode, preferred GPU, VSync, etc.). A separate program from the NVIDIA App despite the similar name.
+- **MSI Afterburner** — GPU overclocking/monitoring tool. Provides GPU clocks, utilization, temp, VRAM. Has its own overlay but RTSS is preferred. Free for personal use.
+- **RTSS (RivaTuner Statistics Server)** — Frame-time/fps overlay and frame cap. Usually bundled with the MSI Afterburner installer but a separate program. The standard for in-game overlays on Windows.
+- **HWiNFO64** — Free sensor monitoring tool. The only free tool that exposes thermal throttling flags (PROCHOT, BDPROCHOT, THERMAL_STATUS_2) and per-core CPU power draw. Feeds the RTSS overlay via a plugin.
+- **Hone** — Commercial/freemium game optimization software. Prior art for what we're building; applies Windows/NVIDIA/game tweaks automatically. May conflict with this tool if both apply overlapping changes.
+- **Chris Titus WinUtil / hellzerg Optimizer** — One-shot Windows debloat/tweak utilities. Run once, not persistent. Important to know if one was run because it may have changed default Windows behaviors we rely on.
+- **Alienware Command Center** — Dell's bundled software for Alienware laptops. Manages RGB, power profiles, and some game library features. Often a resource hog; not needed for our purposes.
+
 ## Power and thermals
 
 - **AC power** — Laptop plugged into the wall.
@@ -31,11 +42,58 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 
 ## Tool concepts
 
-- **Profile (system)** — A snapshot of system state at a moment in time (AC/battery, power plan, NVIDIA settings, GPU assignments, temps, background hogs).
-- **Profile (per-game)** — A saved configuration for a specific game: target fps, target monitor, power plan, NVIDIA settings, GPU assignment, frame cap, game-config tweaks.
+- **Profile (system)** — A snapshot of system state at a moment in time: AC/battery, active power plan, NVIDIA DRS settings, per-process GPU assignment, CPU/GPU temps and clocks, throttling flags, top resource consumers.
+- **Profile (per-game)** — A saved configuration for a specific game: friendly name, install path, game executable path (for detection), target fps, target monitor, power plan, NVIDIA settings, GPU assignment, frame cap, game-config tweaks.
+- **Game executable** — The `.exe` file that is the actual game process when the game is running (not the launcher that wraps it). For Fortnite this is `FortniteClient-Win64-Shipping.exe`, not the Epic Games Launcher.
+- **Install path** — The directory on disk containing the game executable.
+- **Process path** — The full filesystem path of a running process's executable. Used for game detection: the tool enumerates running processes via psutil, gets each one's `exe` path, and compares against the install path + exe filename stored in per-game profiles.
+- **Detection (hybrid)** — The algorithm that decides which game the user is currently playing: enumerate running processes, match process paths against stored profile paths. If exactly one match, use it (with a yes/no confirm). If zero or multiple matches, fall back to a manual selection menu.
+- **Add-game flow** — The interactive process of registering a new game with the tool: user provides a friendly name, picks the game's `.exe` via a native Windows file picker (tkinter), tool stores the path in a new per-game profile in `~/.wgo/profiles.json`. No elevation required.
 - **Diagnosis** — The act of identifying which bottleneck (CPU, thermal, power, VSync, wrong-GPU, background-hog) explains low GPU usage for a given game.
 - **Optimization** — Applying a set of changes (or producing a recommendation) to move a game toward its target.
 - **Confirm step** — Any change classed as risky or irreversible is shown to the user and requires explicit confirmation before applying.
+- **Before-snapshot** — A saved copy of relevant system state (power plan GUID, NVIDIA DRS settings, registry keys) captured immediately before applying an optimization. Enables `wgo revert` to undo the last apply.
+- **Revert** — Restores the system state saved in the before-snapshot. The safety net that makes the confirm step meaningful.
+
+## Telemetry sources
+
+- **NVML** (NVIDIA Management Library) — NVIDIA's compute-oriented telemetry API via `nvml.dll`. Read-only: GPU utilization, temperature, power draw, VRAM, clocks, P-state. Wrapped by the `nvidia-ml-py` Python package. Cannot read or write NVIDIA Control Panel (DRS) settings.
+- **NVAPI** — NVIDIA's driver configuration API via `nvapi64.dll`. The backend behind NVIDIA Control Panel, NVIDIA App, and GeForce Experience. Reads and writes DRS (Driver Settings Registry) profiles: power management mode, VSync, Max Frame Rate, preferred GPU, texture filtering. Not directly Python-callable; bridged via pythonnet loading `NvAPIWrapper.Net.dll`.
+- **HWiNFO TCP protocol** — HWiNFO's "Remote Sensor" binary TCP protocol on port 27007. Exposes all sensor data (CPU per-core clocks, package power, throttling flags PROCHOT/BDPROCHOT/THERMAL_STATUS_2, GPU temp/power, VRM temps) without the 12-hour trial limit of the Shared Memory feature. Enabled in HWiNFO Settings → Remote Sensor. The only free source of thermal throttling flags on this laptop.
+- **psutil** — Python library for process, battery, and CPU frequency info. Covers: AC vs battery, running processes with exe paths, top CPU/RAM consumers, basic CPU freq.
+- **Windows powercfg** — `powercfg /getactivescheme` reads the active power plan; `powercfg /setactive <GUID>` switches it. No admin required to switch the current user's scheme.
+- **Windows registry (UserGpuPreferences)** — `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` stores per-app GPU preference (Power Saving / High Performance). Readable and writable from Python via `winreg` without admin. Windows-level GPU assignment that can override NVIDIA DRS.
+- **Loaded-module heuristic** — Detecting which GPU a process is using by enumerating its loaded DLLs via `psutil.Process.memory_maps()`. If `nvwgf2um.dll` is loaded → dGPU is in use. Simple, no admin, sufficient for diagnosis.
+
+## NVIDIA settings
+
+- **DRS profile** — A per-application profile in NVIDIA's Driver Settings Registry, keyed by executable filename. Stores settings like Power Management Mode, VSync, Max Frame Rate for that specific app. Read/written via NVAPI.
+- **Power Management Mode** — NVIDIA DRS setting (`PreferredPerformanceState`, `0x1057EB71`). Values: Prefer Maximum Performance / Optimal Power / Adaptive. Controls whether the GPU can downclock when idle.
+- **Preferred Graphics Processor** — Two competing systems: NVIDIA DRS Shim settings (per-app in DRS profile) AND Windows Graphics preference (registry `UserGpuPreferences`). Both must be set for reliable dGPU assignment on a hybrid laptop.
+- **Max Frame Rate (NVIDIA)** — NVIDIA DRS setting (`0x10835002`, Frame Rate Limiter V3). Per-app. Hex value is plain FPS int (e.g. `0x78` = 120). Adds ~2 frames latency; RTSS is lower-latency but NVIDIA's works as fallback and for games that block RTSS injection.
+- **VSync (NVIDIA)** — Two DRS settings: `VSyncMode` (`0xA879CF`) and `VSyncTearControl` (`0x5A375C`). On a G-SYNC/variable-refresh panel, typically set VSync off in NVCP and let VRR handle tearing.
+
+## Frame cap mechanisms
+
+- **RTSS profile file** — Plain-text INI file at `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<exename>.rtss`. Keys: `FramerateLimit=` (int FPS), `LimitFramerate=` (0/1). RTSS must be restarted (or not running) when the file is written. Adds ~1 frame latency. The lowest-latency universal frame cap.
+- **In-game config (Fortnite)** — `%LOCALAPPDATA%\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini`, key `FrameRateLimit=` (float, `0` = unlimited). Editable while game is closed; cloud sync must be off or the file reverts.
+- **In-game config (Hollow Knight)** — Unity PlayerPrefs binary blob at `%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight\Preferences`. No native frame cap key; vsync is the only engine-level throttle. Use RTSS or NVIDIA Max Frame Rate instead.
+- **In-game config (Forza Horizon 5/6)** — Binary Microsoft Connected Storage blob, not text-editable. Use RTSS or NVIDIA Max Frame Rate for the cap.
+
+## CLI structure
+
+- **wgo command** — The entry point. Run with no arguments → interactive menu. Run with a subcommand → that command directly. Maps to `wgo.cli:main` via pyproject.toml console_scripts.
+- **Interactive menu** — Default mode when `wgo` is run without args. Numbered list of actions (profile, diagnose, apply, add-game, list, revert, exit). Each action explains WHY before doing anything risky.
+- **Read-only commands** — `wgo profile`, `wgo diagnose`, `wgo list`, `wgo status`. Never trigger UAC.
+- **Mutating commands** — `wgo apply`, `wgo revert`, `wgo set`. Trigger UAC elevation via `ShellExecuteW` with verb `runas`. The non-elevated parent process exits after relaunch; the elevated child re-reads profiles from `~/.wgo/profiles.json` (admin can read user files).
+- **Add-game flow** — Non-elevated (writes only to `~/.wgo/profiles.json`). Uses tkinter's native Windows file picker to select the game's `.exe`.
+
+## Config storage
+
+- **Profiles file** — Single JSON file at `~/.wgo/profiles.json` (resolves to `C:\Users\<user>\.wgo\profiles.json`). Human-readable, editable by hand. Contains all per-game profiles.
+- **Before-snapshot file** — `~/.wgo/last_apply_snapshot.json`. Captured before each `wgo apply`; consumed by `wgo revert`.
+- **Session logs** — `~/.wgo/logs/` directory. Per-session diagnostic output.
+- **Config dir** — `~/.wgo/`. Created on first run. User-owned, no elevation.
 
 ## Monitors and frame pacing
 

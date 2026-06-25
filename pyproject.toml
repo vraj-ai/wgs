@@ -1,0 +1,86 @@
+[build-system]
+requires = ["hatchling >= 1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "wgo"
+version = "0.1.0"
+description = "Windows Games Optimizer — diagnose and fix game performance on a specific Alienware m15 R6"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Vraj Gupta" }]
+keywords = ["windows", "gaming", "optimizer", "nvidia", "gpu"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: Microsoft :: Windows",
+    "Environment :: Console",
+    "Private :: Do Not Upload",
+]
+
+dependencies = [
+    "psutil>=5.9",
+    "pywin32>=306",
+    "nvidia-ml-py>=12.0",
+    "pythonnet>=3.0",
+    "wmi>=1.5",
+]
+
+[project.scripts]
+wgo = "wgo.cli:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "ruff>=0.8",
+    "mypy>=1.13",
+]
+
+[project.urls]
+Homepage = "https://github.com/VrajGupta/windows-games-optimizer"
+Issues = "https://github.com/VrajGupta/windows-games-optimizer/issues"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/wgo"]
+
+# Slice 9 will add this back once NvAPIWrapper.Net.dll is bundled:
+# [tool.hatch.build.targets.wheel.force-include]
+# "src/wgo/native/NvAPIWrapper.Net.dll" = "wgo/native/NvAPIWrapper.Net.dll"
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --cov=wgo --cov-report=term-missing"
+markers = [
+    "integration: requires real hardware / admin (deselect with -m 'not integration')",
+    "requires_nvidia: needs an NVIDIA GPU present",
+]
+
+[tool.coverage.run]
+source = ["wgo"]
+branch = true
+omit = ["src/wgo/__main__.py", "tests/*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E501"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = false
+warn_unused_ignores = true
+warn_redundant_casts = true
+ignore_missing_imports = true
+files = ["src/wgo"]
