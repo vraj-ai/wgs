@@ -16,11 +16,18 @@ def test_version_flag_prints_version(capsys: pytest.CaptureFixture[str]) -> None
     assert __version__ in captured.out
 
 
-def test_no_args_prints_help_and_exits_zero(capsys: pytest.CaptureFixture[str]) -> None:
+def test_no_args_opens_menu_and_exits_clean_on_eof(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Slice 11 changed `wgo` with no args to open the interactive menu.
+    # On EOF (no stdin), the menu exits cleanly with code 0.
+    monkeypatch.setattr("builtins.input", lambda prompt="": (_ for _ in ()).throw(EOFError))
     exit_code = main([])
     assert exit_code == 0
-    captured = capsys.readouterr()
-    assert "usage:" in captured.out.lower() or "usage:" in captured.err.lower()
+    out = capsys.readouterr().out
+    assert "Windows Games Optimizer" in out
+    assert "Exit" in out
 
 
 def test_help_flag_prints_usage(capsys: pytest.CaptureFixture[str]) -> None:

@@ -1,8 +1,8 @@
 """CLI entry point for the wgo command.
 
 Dispatches to subcommand handlers. When run with no arguments, shows an
-interactive numbered menu (Slice 11). For now, only --version and --help are
-wired up; subcommands land in their respective slices.
+interactive numbered menu (Slice 11). Read-only commands never elevate;
+mutating commands (apply, revert, set) call `ensure_elevated()`.
 """
 
 from __future__ import annotations
@@ -26,26 +26,106 @@ def build_parser() -> argparse.ArgumentParser:
         version=f"wgo {__import__('wgo').__version__}",
     )
     sub = parser.add_subparsers(dest="cmd", metavar="<command>")
-    # Slice 2 wires up `profile`. Other slices add their subcommands here.
-    sub.add_parser("profile", help="Profile this system now (battery, power plan, top processes)")
+
+    sub.add_parser(
+        "profile",
+        help="Profile this system now (battery, power plan, top processes)",
+    )
+    sub.add_parser("add-game", help="Add a new game via the file picker")
+    sub.add_parser("list", help="List all saved game profiles")
+    sub.add_parser("list-games", help="Alias for `list`")
+    sub.add_parser("delete", help="Delete a saved game profile").add_argument(
+        "name", help="Friendly name of the game to delete"
+    )
+    sub.add_parser("detect", help="Detect which registered game is currently running")
+    sub.add_parser("apply", help="Apply optimizations for a game").add_argument(
+        "name", help="Friendly name of the game to optimize"
+    )
+    sub.add_parser("revert", help="Revert the last `wgo apply`")
+    sub.add_parser("diagnose", help="Diagnose bottlenecks for a game").add_argument(
+        "name", help="Friendly name of the game to diagnose"
+    )
+    sub.add_parser("setup", help="Check all dependencies and report what's missing")
+
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+
     if args.cmd is None:
-        # Slice 11 will replace this with the interactive menu.
-        parser.print_help()
-        return 0
+        from wgo.menu import run_menu  # noqa: PLC0415
+
+        return run_menu()
+
     if args.cmd == "profile":
-        # Slice 2 handler — not yet implemented. Fail loudly so the test
-        # (tests/unit/test_cli.py::test_profile_runs) drives the impl.
         from wgo.profile import run_profile  # noqa: PLC0415
 
         return run_profile()
+
+    if args.cmd == "add-game":
+        from wgo.add_game import run_add_game  # noqa: PLC0415
+
+        return run_add_game()
+
+    if args.cmd in ("list", "list-games"):
+        from wgo.add_game import run_list  # noqa: PLC0415
+
+        return run_list()
+
+    if args.cmd == "delete":
+        from wgo.add_game import run_delete  # noqa: PLC0415
+
+        return run_delete(args.name)
+
+    if args.cmd == "detect":
+        from wgo.detection import detect_running_game  # noqa: PLC0415
+        from wgo.profiles import list_games  # noqa: PLC0415
+
+        profiles = list_games()
+        if not profiles:
+            sys.stdout.write("No profiles registered. Run `wgo add-game` first.\n")
+            return 1
+        result = detect_running_game(profiles)
+        if result is None or result.match_count == 0:
+            sys.stdout.write("No registered game is currently running.\n")
+            return 0
+        if result.match_count == 1 and result.profile and result.pid:
+            sys.stdout.write(
+                f"Detected: {result.profile.name} "
+                f"({result.profile.exe_path}, PID {result.pid})\n"
+            )
+            return 0
+        sys.stdout.write("Multiple registered games running — pick one:\n")
+        for i, m in enumerate(result.all_matches if result.all_matches else [], start=1):
+            sys.stdout.write(f"  {i}. {m.profile.name} (PID {m.pid})\n")
+        return 0
+
+    if args.cmd == "apply":
+        from wgo.optimization.apply import apply_optimizations  # noqa: PLC0415
+
+        apply_result = apply_optimizations(args.name, confirm=True)
+        return 0 if apply_result.success else 1
+
+    if args.cmd == "revert":
+        from wgo.optimization.revert import revert_last_apply  # noqa: PLC0415
+
+        revert_result = revert_last_apply()
+        return 0 if revert_result.success else 1
+
+    if args.cmd == "diagnose":
+        from wgo.diagnosis.reporter import run_diagnose  # noqa: PLC0415
+
+        return run_diagnose(args.name)
+
+    if args.cmd == "setup":
+        from wgo.setup import run_setup  # noqa: PLC0415
+
+        return run_setup()
+
     parser.error(f"unknown command: {args.cmd}")
-    return 2  # unreachable — parser.error exits
+    return 2
 
 
 if __name__ == "__main__":
