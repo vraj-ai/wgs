@@ -69,12 +69,12 @@ def get_gpu_state() -> GpuState:
         return GpuState.unavailable()
 
     try:
-        pynvml.nvmlInit_v2()
+        pynvml.nvmlInit()
         try:
-            count = pynvml.nvmlDeviceGetCount_v2()
+            count = pynvml.nvmlDeviceGetCount()
             if count < 1:
                 return GpuState.unavailable()
-            handle = pynvml.nvmlDeviceGetHandleByIndex_v2(0)
+            handle = pynvml.nvmlDeviceGetHandleByIndex(0)
             name_raw = pynvml.nvmlDeviceGetName(handle)
             if isinstance(name_raw, bytes):
                 name = name_raw.decode("utf-8", errors="replace")
@@ -101,6 +101,21 @@ def get_gpu_state() -> GpuState:
             )
         finally:
             pynvml.nvmlShutdown()
+    except (pynvml.NVMLError, ImportError):
+        return GpuState.unavailable()
+
+
+def get_gpu_state_or_unavailable() -> GpuState:
+    """Caller-safe wrapper around `get_gpu_state()`.
+
+    `get_gpu_state()` lets coding errors (AttributeError) surface so unit
+    tests catch them. User-facing commands (`wgo profile`, `wgo diagnose`,
+    the menu) use this wrapper instead — any failure degrades to
+    `unavailable()` so a partial/odd pynvml API never crashes the command
+    (INV-FAIL-NVML: never crashes).
+    """
+    try:
+        return get_gpu_state()
     except Exception:
         return GpuState.unavailable()
 

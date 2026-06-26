@@ -25,7 +25,7 @@ if TYPE_CHECKING:
 
 HWINFO_HOST = "127.0.0.1"
 HWINFO_PORT = 27007
-RTSS_PROFILES_DIR = Path(r"C:\Program Files (x86)\RivaTutor Statistics Server\Profiles")
+RTSS_PROFILES_DIR = Path(r"C:\Program Files (x86)\RivaTuner Statistics Server\Profiles")
 
 
 def hwinfo_remote_sensor_reachable() -> bool:

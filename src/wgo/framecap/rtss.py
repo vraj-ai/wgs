@@ -1,7 +1,7 @@
 """RTSS `.rtss` profile file writer (Slice 9).
 
 RTSS stores per-application frame cap profiles at
-`C:\\Program Files (x86)\\RivaTutor Statistics Server\\Profiles\\<exename>.rtss`
+`C:\\Program Files (x86)\\RivaTuner Statistics Server\\Profiles\\<exename>.rtss`
 as plain-text INI files. This module writes them from Python's `configparser`
 — no RTSS GUI required.
 
@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     pass
 
-DEFAULT_PROFILES_DIR = r"C:\Program Files (x86)\RivaTutor Statistics Server\Profiles"
+DEFAULT_PROFILES_DIR = r"C:\Program Files (x86)\RivaTuner Statistics Server\Profiles"
 
 
 @dataclass(frozen=True)

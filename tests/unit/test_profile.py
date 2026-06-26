@@ -79,7 +79,7 @@ def test_profile_prints_battery_power_plan_and_top_processes(
     monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
     monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
     monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
-    monkeypatch.setattr("wgo.profile.get_gpu_state", _fake_gpu_state)
+    monkeypatch.setattr("wgo.profile.get_gpu_state_or_unavailable", _fake_gpu_state)
     monkeypatch.setattr("wgo.profile.read_sensors", _fake_sensor_snapshot)
 
     exit_code = main(["profile"])
@@ -114,10 +114,35 @@ def test_profile_handles_no_battery_gracefully(
     monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
     monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
     monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
-    monkeypatch.setattr("wgo.profile.get_gpu_state", _fake_gpu_state)
+    monkeypatch.setattr("wgo.profile.get_gpu_state_or_unavailable", _fake_gpu_state)
     monkeypatch.setattr("wgo.profile.read_sensors", _fake_sensor_snapshot)
 
     exit_code = main(["profile"])
     assert exit_code == 0
     out = capsys.readouterr().out
     assert "unavailable" in out.lower() or "no battery" in out.lower()
+
+
+def test_profile_degrades_when_gpu_adapter_raises(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Slice 12 red-team fix: a partial pynvml API (AttributeError) in the
+    GPU adapter must NOT crash `wgo profile` — `get_gpu_state_or_unavailable()`
+    catches it and degrades to 'unavailable' (INV-FAIL-NVML: never crashes).
+    """
+    monkeypatch.setattr("wgo.profile.get_battery_state", _fake_battery)
+    monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
+    monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
+    monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
+
+    def _raising_get_gpu_state():
+        raise AttributeError("nvmlDeviceGetMemoryInfo missing on this pynvml")
+
+    monkeypatch.setattr("wgo.gpu.nvml.get_gpu_state", _raising_get_gpu_state)
+    monkeypatch.setattr("wgo.profile.read_sensors", _fake_sensor_snapshot)
+
+    exit_code = main(["profile"])
+    assert exit_code == 0
+    out = capsys.readouterr().out
+    assert "unavailable" in out.lower()

@@ -71,6 +71,6 @@ Implement the 11 tracer-bullet slices defined in `CONTEXT/issues/0001-slices.md`
 - **Slice 9 apply orchestration not extended.** `apply_optimizations()` only handles the power plan. Need to iterate over `profile.nvidia_settings`, `profile.frame_cap`, `profile.gpu_assignment`, calling `wgo.gpu.nvapi.write_drs_setting()`, `wgo.framecap.rtss.write_rtss_profile()`, and the Windows registry writer, capturing each in the before-snapshot.
 - **NVML runtime issue on Python 3.14.** `wgo setup` reports NVIDIA driver as missing despite it being installed. Likely a `nvidia-ml-py` + Python 3.14.5 compatibility issue. Investigate by running `python -c "import pynvml; pynvml.nvmlInit_v2()"`.
 - **HWiNFO Remote Sensor not enabled.** User must enable in HWiNFO Settings → Remote Sensor → port 27007.
-- **RTSS Profiles dir not at default path.** User must run RTSS and save a profile to create `C:\Program Files (x86)\RivaTutor Statistics Server\Profiles\`.
+- **RTSS Profiles dir not at default path.** User must run RTSS and save a profile to create `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\`.
 - **CPU% always 0.0 in `wgo profile`.** `psutil.process_iter(['cpu_percent'])` returns 0 on first call (needs warm-up sample). Future enhancement.
 

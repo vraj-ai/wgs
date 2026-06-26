@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 from typing import TYPE_CHECKING
 
-from wgo.gpu.nvml import format_gpu_report, get_gpu_state
+from wgo.gpu.nvml import format_gpu_report, get_gpu_state_or_unavailable
 from wgo.sensors.hwinfo import format_sensor_report, read_sensors
 from wgo.system.power import get_battery_state, get_power_plan
 from wgo.system.processes import ProcessInfo, top_consumers, top_memory_consumers
@@ -54,7 +54,7 @@ def run_profile() -> int:
     sys.stdout.write(_format_power_plan())
     sys.stdout.write(_format_top_consumers(top_consumers(5), "Top 5 CPU consumers"))
     sys.stdout.write(_format_top_consumers(top_memory_consumers(5), "Top 5 RAM consumers"))
-    sys.stdout.write(format_gpu_report([get_gpu_state()]))
+    sys.stdout.write(format_gpu_report([get_gpu_state_or_unavailable()]))
     sys.stdout.write(format_sensor_report(read_sensors()))
     return 0
 

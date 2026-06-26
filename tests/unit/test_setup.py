@@ -110,3 +110,14 @@ def test_setup_creates_wgo_home_if_missing(
 
     run_setup()
     assert wgo_home.exists()
+
+
+def test_rtss_profiles_dir_uses_rivatuner_not_rivatutor() -> None:
+    """Regression (Slice 12): the RTSS install dir is `RivaTuner`, not `RivaTutor`.
+
+    The typo made `wgo setup` report a false failure even when RTSS was installed.
+    """
+    from wgo.setup import RTSS_PROFILES_DIR
+
+    assert "RivaTuner" in str(RTSS_PROFILES_DIR)
+    assert "RivaTutor" not in str(RTSS_PROFILES_DIR)

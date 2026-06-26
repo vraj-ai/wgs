@@ -10,7 +10,7 @@ import sys
 from typing import TYPE_CHECKING
 
 from wgo.diagnosis.engine import Bottleneck, diagnose
-from wgo.gpu.nvml import get_gpu_state
+from wgo.gpu.nvml import get_gpu_state_or_unavailable
 from wgo.profiles import get_game
 from wgo.sensors.hwinfo import read_sensors
 from wgo.system.power import get_battery_state, get_power_plan
@@ -49,7 +49,7 @@ def run_diagnose(game_name: str) -> int:
     battery = get_battery_state()
     plan = get_power_plan()
     consumers = top_consumers(5)
-    gpu = get_gpu_state()
+    gpu = get_gpu_state_or_unavailable()
     sensors = read_sensors()
 
     system_state = SimpleNamespace(
