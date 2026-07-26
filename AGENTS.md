@@ -8,12 +8,21 @@ Personal Windows game-performance optimizer for one specific laptop (Alienware m
 
 ## Required reading before starting work
 
-1. `CONTEXT/CONTEXT.md` — domain glossary. Use these terms verbatim in code, tests, and commit messages.
-2. `CONTEXT/CONTEXT-MAP.md` — where every context artifact lives (all under `CONTEXT/`).
-3. `CONTEXT/prd/0001-windows-games-optimizer.md` — the PRD with user stories and module breakdown.
-4. `CONTEXT/issues/0001-slices.md` — the 11 tracer-bullet slices and their dependencies.
-5. `CONTEXT/adr/0001` through `0005` — locked architectural decisions. Do not contradict these.
-6. `.sessions/INDEX.md` (if it exists) — most recent session handoff.
+Follow `docs/agents/domain.md`. At minimum, read the domain glossary, context map, current phase index, relevant PRD and slices, applicable ADRs, and latest relevant handoff under `CONTEXT/`.
+
+## Agent skills
+
+### Issue tracker
+
+Linear team `WIN` is the workflow authority; linked GitHub issues are read-only. See `docs/agents/issue-tracker.md`.
+
+### Triage roles
+
+Pipeline roles map to Linear workflow states, not GitHub stage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+This is a single bounded context with all authoritative project artifacts under `CONTEXT/`. See `docs/agents/domain.md`.
 
 ## Commands
 
@@ -52,11 +61,11 @@ wgo profile            # once Slice 2 is merged
 - **One test → one implementation cycle.** Don't write all tests first then all impl. Tracer-bullet vertical slices.
 - **Read-only commands never elevate.** Mutating commands (`apply`, `revert`, `set`) call `ensure_elevated()`. See ADR 0005.
 - **No comments in code unless explicitly asked.** Use clear names and let the type signatures/docstrings do the work.
-- **Commit messages** follow `<subject> [task #<id>]` format if a task ID is known. Keep the subject line under 72 chars.
+- **Commit messages** keep the subject under 72 characters and include a `Refs: WIN-###` trailer for tracked implementation work.
 
-## Push on task complete
+## Delivery
 
-When a task (todo) is marked completed, commit and push to `origin/main`. Never force-push. Never commit secrets. See `push-on-task-complete` skill.
+Use a Linear-linked branch and pull request against `main`. Do not push implementation work directly to `main`, mutate synchronized GitHub issues, force-push, or commit secrets. Linear owns workflow state; GitHub provides source control, pull requests, and CI evidence.
 
 ## Repo
 
