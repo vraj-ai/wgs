@@ -1,7 +1,7 @@
 # CONTEXT Index — windows-games-optimizer
 
 > **For agents:** Follow `docs/agents/domain.md`, then read the relevant phase files.
-> The latest phase-2 handoff is `handoff/2026-06-26__slices-12-13.md`.
+> The latest handoff is `handoff/2026-07-25__linear-agent-pipeline-setup.md`.
 > Linear team `WIN` owns live workflow state; repository issues preserve stable requirements.
 
 Phase files in this folder give a full picture of the project's history.
