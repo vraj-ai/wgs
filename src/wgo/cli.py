@@ -10,6 +10,26 @@ from __future__ import annotations
 import argparse
 import sys
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from wgo.diagnosis.engine import Symptom
+
+
+def _symptom_choices() -> tuple[Symptom, ...]:
+    """Symptom spellings offered by `--symptom`, in picker order.
+
+    Imported lazily so building the parser does not drag in the diagnosis
+    package for unrelated subcommands.
+    """
+    from wgo.diagnosis.engine import Symptom as _Symptom  # noqa: PLC0415
+
+    return (
+        _Symptom.FPS_LOW,
+        _Symptom.STUTTER,
+        _Symptom.WASTED_POWER,
+        _Symptom.GPU_UNDERUSED,
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -42,8 +62,18 @@ def build_parser() -> argparse.ArgumentParser:
         "name", help="Friendly name of the game to optimize"
     )
     sub.add_parser("revert", help="Revert the last `wgo apply`")
-    sub.add_parser("diagnose", help="Diagnose bottlenecks for a game").add_argument(
-        "name", help="Friendly name of the game to diagnose"
+    diagnose_parser = sub.add_parser(
+        "diagnose", help="Diagnose bottlenecks for a game"
+    )
+    diagnose_parser.add_argument("name", help="Friendly name of the game to diagnose")
+    diagnose_parser.add_argument(
+        "--symptom",
+        choices=[s.value for s in _symptom_choices()],
+        default=None,
+        help=(
+            "What is wrong, so findings are ranked by relevance. Omit this to "
+            "be asked interactively."
+        ),
     )
     sub.add_parser("setup", help="Check all dependencies and report what's missing")
 
@@ -115,9 +145,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0 if revert_result.success else 1
 
     if args.cmd == "diagnose":
+        # Read-only path — never elevates (INV-SEC-1). `--symptom` is optional;
+        # without it `run_diagnose` asks interactively before sampling.
+        from wgo.diagnosis.engine import Symptom as _Symptom  # noqa: PLC0415
         from wgo.diagnosis.reporter import run_diagnose  # noqa: PLC0415
 
-        return run_diagnose(args.name)
+        symptom = _Symptom(args.symptom) if args.symptom else None
+        return run_diagnose(args.name, symptom=symptom)
 
     if args.cmd == "setup":
         from wgo.setup import run_setup  # noqa: PLC0415

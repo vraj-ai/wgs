@@ -48,9 +48,9 @@ Issues = "https://github.com/VrajGupta/windows-games-optimizer/issues"
 [tool.hatch.build.targets.wheel]
 packages = ["src/wgo"]
 
-# Slice 9 will add this back once NvAPIWrapper.Net.dll is bundled:
-# [tool.hatch.build.targets.wheel.force-include]
-# "src/wgo/native/NvAPIWrapper.Net.dll" = "wgo/native/NvAPIWrapper.Net.dll"
+# Bundled NvAPIWrapper assembly (Slice 17). Provenance: src/wgo/native/README.md
+[tool.hatch.build.targets.wheel.force-include]
+"src/wgo/native/NvAPIWrapper.Net.dll" = "wgo/native/NvAPIWrapper.Net.dll"
 
 [tool.pytest.ini_options]
 minversion = "8.0"

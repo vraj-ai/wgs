@@ -88,6 +88,9 @@ def _dispatch(choice: int) -> int:
     elif hint.startswith("wgo diagnose"):
         sys.stdout.write("Enter game name to diagnose: ")
         name = input().strip()
+        # `run_diagnose` runs the symptom picker itself when no symptom is
+        # supplied, so the menu and the subcommand ask the same question in
+        # the same words before any sampling happens (Slice 16).
         from wgo.diagnosis.reporter import run_diagnose  # noqa: PLC0415
 
         run_diagnose(name)

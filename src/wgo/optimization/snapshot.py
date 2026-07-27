@@ -1,9 +1,13 @@
-"""Snapshot save/load for the apply/revert flow (Slice 8).
+"""Snapshot save/load for the apply/revert flow (Slices 8 + 18).
 
-The before-snapshot captures every system setting the apply step will touch:
-power plan GUID, (future) NVIDIA DRS settings, (future) Windows registry GPU
-preferences, (future) RTSS profile contents. Stored at
-~/.wgo/last_apply_snapshot.json so `wgo revert` can restore it.
+The before-snapshot captures every system setting the apply step will touch —
+all four safe-fix types of ADR 0006: the active power plan GUID, the NVIDIA DRS
+settings for the game's exe, the game's Windows per-app GPU preference, and the
+game's RTSS profile contents. Stored at ~/.wgo/last_apply_snapshot.json so
+`wgo revert` can restore it.
+
+It is written **before the first mutating call** (INV-SEC-3), so an apply that
+dies part way through the batch still leaves a fully revertable record.
 """
 
 from __future__ import annotations
@@ -22,12 +26,20 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class SettingChange:
-    """A single before/after change captured during apply."""
+    """A single before/after change captured during apply.
+
+    `target` names the *thing* the adapter needs in order to undo the change —
+    the game's exe name for a DRS setting or an RTSS profile, its full exe path
+    for the registry GPU preference. The power plan is system-wide and needs
+    none, so it stays `None`. Snapshots written before Slice 18 have no
+    `target` key at all; `revert` treats a missing one as `None`.
+    """
 
     type: str
     key: str
     before: object
     after: object
+    target: str | None = None
 
 
 @dataclass(frozen=True)
