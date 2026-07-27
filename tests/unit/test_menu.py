@@ -38,6 +38,35 @@ def test_menu_invalid_input_reprompts(
     assert out.count("Invalid choice") >= 2
 
 
+def test_menu_diagnose_asks_for_game_then_symptom(
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Slice 16: the menu path prompts for the symptom before sampling."""
+    calls: list[tuple[str, object]] = []
+    inputs = iter(["2", "Fortnite", "3", "9"])
+    monkeypatch.setattr("builtins.input", lambda prompt="": next(inputs))
+
+    def _fake_run_diagnose(name: str, symptom: object = None) -> int:
+        # No symptom supplied by the menu — the reporter's picker consumes
+        # the next stdin line, which is what production does.
+        from wgo.diagnosis.reporter import prompt_for_symptom
+
+        calls.append((name, symptom if symptom is not None else prompt_for_symptom()))
+        return 0
+
+    monkeypatch.setattr("wgo.diagnosis.reporter.run_diagnose", _fake_run_diagnose)
+
+    assert run_menu() == 0
+    out = capsys.readouterr().out
+    assert "Enter game name to diagnose" in out
+    assert "wasted-power" in out  # the symptom picker was shown
+
+    from wgo.diagnosis.engine import Symptom
+
+    assert calls == [("Fortnite", Symptom.WASTED_POWER)]
+
+
 def test_menu_option_1_runs_profile(
     capsys: pytest.CaptureFixture[str],
     monkeypatch: pytest.MonkeyPatch,
