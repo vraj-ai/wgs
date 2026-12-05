@@ -13,7 +13,7 @@ Lock the hard-to-reverse architectural decisions before implementation begins. D
 - **ADR 0001: Language is Python 3.11+** — no PowerShell, no C#, no Rust. Single language across the whole tool.
 - **ADR 0002: Telemetry via HWiNFO TCP + NVML + psutil** — HWiNFO's TCP "Remote Sensor" protocol on port 27007 (avoids the 12-hour Pro trial of Shared Memory); NVML (`nvidia-ml-py`) for NVIDIA GPU telemetry; psutil for processes/battery. LibreHardwareMonitor rejected because it can't expose PROCHOT/BDPROCHOT/THERMAL_STATUS_2.
 - **ADR 0003: NVIDIA settings via NvAPIWrapper + pythonnet** — bridge to `NvAPIWrapper.Net.dll` via pythonnet's `clr.AddReference(path)`. Bundled as package data. NVIDIA Profile Inspector subprocess as documented fallback.
-- **ADR 0004: Frame cap via RTSS profile files** — plain-text INI at `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<exename>.rtss`. Keys: `FramerateLimit=`, `LimitFramerate=`. NVIDIA Max Frame Rate (DRS `0x10835002`) as fallback for anti-cheat-blocked games. In-game config for Fortnite only.
+- **ADR 0004: Frame cap via RTSS profile files** — plain-text INI at `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<game>.exe.cfg`. The `[Framerate]` section holds `Limit` and `LimitDenominator`. NVIDIA Max Frame Rate (DRS `0x10835002`) as fallback for anti-cheat-blocked games. In-game config for Fortnite only.
 - **ADR 0005: Interactive CLI wizard with per-subcommand elevation** — `wgo` with no args → numbered menu. Read-only commands never elevate. Mutating commands call `ensure_elevated()` which re-launches via `ShellExecuteW` "runas" and exits the parent.
 
 ## Accomplishments

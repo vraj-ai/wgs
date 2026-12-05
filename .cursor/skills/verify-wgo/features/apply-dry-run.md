@@ -21,7 +21,7 @@ Preconditions:
 - The shell is not elevated, and the doctor's tripwire self-test passed.
 - `WGO Verify Synthetic` is seeded with power plan High Performance and frame cap 60, so the plan is not empty.
 
-- **Dry-run.** Step `apply-dry-run` runs guarded `wgo apply "WGO Verify Synthetic" --dry-run` with empty stdin. Pass needs all of: no tripwire (exit != 97), exit 0, `Planned safe fixes`, `Power plan:`, `RTSS frame cap`, `dry-run` in the output, no `<temp home>\.wgo\last_apply_snapshot.json`, and the same power-scheme GUID, synthetic GPU preference and synthetic `.rtss` existence before and after.
+- **Dry-run.** Step `apply-dry-run` runs guarded `wgo apply "WGO Verify Synthetic" --dry-run` with empty stdin. Pass needs all of: no tripwire (exit != 97), exit 0, `Planned safe fixes`, `Power plan:`, `RTSS frame cap`, `dry-run` in the output, no `<temp home>\.wgo\last_apply_snapshot.json`, and the same power-scheme GUID, synthetic GPU preference and synthetic RTSS `.exe.cfg` file existence before and after.
 - **Revert, empty.** Step `revert-empty` runs guarded `wgo revert`. Exit 1, and no tripwire.
 
 ## Gotchas

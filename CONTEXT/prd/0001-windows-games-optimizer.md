@@ -40,7 +40,7 @@ A Python CLI tool called `wgo` that profiles the system, diagnoses low-GPU-usage
 24. As the laptop owner, I want Hollow Knight's profile to cap fps at the target monitor's refresh rate via RTSS, so that the game stops wasting 4000 fps of GPU/CPU work.
 25. As the laptop owner, I want the tool to set NVIDIA Power Management Mode per-app via DRS, so that the dGPU doesn't downclock mid-game.
 26. As the laptop owner, I want the tool to set the per-app preferred GPU in both NVIDIA DRS and the Windows registry (`UserGpuPreferences`), so that dGPU assignment is reliable on a hybrid laptop.
-27. As the laptop owner, I want the tool to write RTSS `.rtss` profile files with the right `FramerateLimit=` for each game, so that frame caps are enforced with low latency.
+27. As the laptop owner, I want the tool to write RTSS per-application profile files with the right `[Framerate]` limit for each game, so that frame caps are enforced with low latency.
 28. As the laptop owner, I want the tool to fall back to NVIDIA Max Frame Rate when RTSS injection is blocked by anti-cheat, so that caps still work on games like Fortnite.
 29. As the laptop owner, I want the tool to switch the Windows power plan per-game (e.g. Ultimate Performance for Fortnite), so that CPU power throttling isn't the bottleneck.
 30. As the laptop owner, I want the tool to detect if NVIDIA App or GeForce Experience auto-optimize is enabled and warn me, so that their auto-tweaks don't silently overwrite my tool's settings.
@@ -74,7 +74,7 @@ A Python CLI tool called `wgo` that profiles the system, diagnoses low-GPU-usage
 - **`wgo.gpu.nvapi`** — `read_drs_setting(profile, setting_id)`, `write_drs_setting(profile, setting_id, value)`, `get_drs_profile(app_exe)`. Bridges to `NvAPIWrapper.Net.dll` via pythonnet. Deep module — pythonnet/NvAPIWrapper complexity isolated.
 - **`wgo.gpu.assignment`** — `get_process_gpu(pid)` (loaded-module heuristic), `get_windows_gpu_preference(exe_path)`, `set_windows_gpu_preference(exe_path, preference)`. Deep module — encapsulates both NVIDIA DRS and Windows registry paths.
 - **`wgo.sensors.hwinfo`** — `HwInfoRemote` client. Connects to TCP 27007, parses the binary protocol, returns sensor readings keyed by `(SensorId, ReadingId)`. Deep module — protocol parsing complexity here, exposing a simple `read_sensors()` API.
-- **`wgo.framecap.rtss`** — `write_rtss_profile(exe_name, fps_limit)`, `read_rtss_profile(exe_name)`. INI file writes to `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<exename>.rtss`. Deep module — RTSS file format and admin-write complexity here.
+- **`wgo.framecap.rtss`** — `write_rtss_profile(exe_name, fps_limit)`, `read_rtss_profile(exe_name)`. INI file writes to `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<game>.exe.cfg`. Deep module — RTSS file format and admin-write complexity here.
 - **`wgo.framecap.nvidia`** — `set_max_frame_rate(app_exe, fps)`. Fallback when RTSS is blocked. Wraps `wgo.gpu.nvapi` to write DRS setting `0x10835002`. Shallow module.
 - **`wgo.framecap.ingame`** — Game-specific in-game config editors. `set_fortnite_frame_limit(fps)`. Future: Hollow Knight, Forza. Deep module — each game's config format is a separate adapter.
 - **`wgo.diagnosis.engine`** — `diagnose(game_profile, system_state, sensor_snapshot, process_gpu_map)` → list of `Bottleneck` findings with explanations. Deep module — the core diagnostic logic, pure function over data, highly testable.

@@ -20,7 +20,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 - CLI proof is `<step>.cmd.txt` (argv + exit code) plus stdout, stderr and stdin under `%LOCALAPPDATA%\wgo-verify\runs\<run>\`.
 - Saved diagnosis reports are copied into `reports/` and checked alongside stdout.
-- System side effects are checked narrowly: the active power-scheme GUID, the synthetic game's HKCU GPU preference value, and whether its `.rtss` file exists.
+- System side effects are checked narrowly: the active power-scheme GUID, the synthetic game's HKCU GPU preference value, and whether its RTSS `.exe.cfg` file exists.
 - Labels: CLI, SYNTHETIC, SYNTHETIC-STATIC, DRY-RUN, HARDWARE, LIVE-GAME. A SYNTHETIC-STATIC pass is not a LIVE-GAME pass.
 - SKIP gives the unmet precondition. Never report a skipped entry point as verified through another path.
 

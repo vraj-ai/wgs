@@ -80,7 +80,7 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 
 ## Frame cap mechanisms
 
-- **RTSS profile file** — Plain-text INI file at `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<exename>.rtss`. Keys: `FramerateLimit=` (int FPS), `LimitFramerate=` (0/1). RTSS must be restarted (or not running) when the file is written. Adds ~1 frame latency. The lowest-latency universal frame cap.
+- **RTSS profile file** — Plain-text INI file at `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<game>.exe.cfg`. The `[Framerate]` section stores the cap in `Limit` and `LimitDenominator`. A zero limit disables the cap. RTSS must be restarted (or not running) when the file is written. Adds ~1 frame latency. The lowest-latency universal frame cap.
 - **In-game config (Fortnite)** — `%LOCALAPPDATA%\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini`, key `FrameRateLimit=` (float, `0` = unlimited). Editable while game is closed; cloud sync must be off or the file reverts.
 - **In-game config (Hollow Knight)** — Unity PlayerPrefs binary blob at `%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight\Preferences`. No native frame cap key; vsync is the only engine-level throttle. Use RTSS or NVIDIA Max Frame Rate instead.
 - **In-game config (Forza Horizon 5/6)** — Binary Microsoft Connected Storage blob, not text-editable. Use RTSS or NVIDIA Max Frame Rate for the cap.
