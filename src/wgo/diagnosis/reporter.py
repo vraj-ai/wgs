@@ -51,9 +51,9 @@ from wgo.diagnosis.sampler import DEFAULT_DURATION_S, take_live_sample
 from wgo.gpu.assignment import get_process_gpu
 from wgo.gpu.nvml import get_gpu_state_or_unavailable
 from wgo.profiles import get_game
-from wgo.sensors.hwinfo import read_sensors
+from wgo.sensors.hwinfo import SensorSnapshot, read_sensors
 from wgo.system.power import get_battery_state, get_power_plan
-from wgo.system.processes import top_consumers
+from wgo.system.processes import ProcessInfo, top_consumers
 
 if TYPE_CHECKING:
     from wgo.diagnosis.sampler import LiveSample
@@ -368,9 +368,10 @@ def format_static_checks(
 
     consumers = getattr(system_state, "top_consumers", []) or []
     if consumers:
+        metric = "peak CPU" if getattr(system_state, "sampled_processes", False) else "CPU"
         listed = "\n".join(
             f"{getattr(p, 'name', '<unknown>')} "
-            f"({getattr(p, 'cpu_percent', 0.0):.0f}% CPU)"
+            f"({getattr(p, 'cpu_percent', 0.0):.0f}% {metric})"
             for p in consumers
         )
         out += _kv("Top CPU processes", listed)
@@ -469,10 +470,10 @@ def _find_running_pid(profile: GameProfile) -> int | None:
     return None
 
 
-def _gather_system_state() -> SimpleNamespace:
+def _gather_system_state(process_peaks: list[ProcessInfo] | None = None) -> SimpleNamespace:
     battery = get_battery_state()
     plan = get_power_plan()
-    consumers = top_consumers(5)
+    consumers = top_consumers(5) if process_peaks is None else process_peaks[:5]
     if battery is None:
         power_source = "unknown"
     else:
@@ -483,6 +484,7 @@ def _gather_system_state() -> SimpleNamespace:
         power_plan_name=(plan.name if plan else "unknown"),
         top_cpu_consumer=(consumers[0].name if consumers else None),
         top_consumers=consumers,
+        sampled_processes=process_peaks is not None,
     )
 
 
@@ -516,9 +518,19 @@ def collect_diagnosis(profile: GameProfile, symptom: Symptom) -> Diagnosis:
             "Running the static checks that are possible without it.\n"
         )
 
-    system_state = _gather_system_state()
+    process_peaks = None
+    if sample is not None and sample.process_peaks is not None:
+        game_name = Path(profile.exe_path).name.casefold()
+        process_peaks = [
+            p for p in sample.process_peaks
+            if p.pid not in (0, pid) and p.name.casefold() != game_name
+        ]
+    system_state = _gather_system_state(process_peaks)
     gpu = get_gpu_state_or_unavailable()
-    sensors = read_sensors()
+    sensors = (
+        read_sensors() if sample is None or sample.hwinfo_available
+        else SensorSnapshot.unavailable()
+    )
 
     findings = diagnose(
         profile,

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from types import SimpleNamespace
 
 import pytest
 
@@ -24,17 +23,16 @@ def running_game(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SNAPSHOT_PATH", home / "last_apply_snapshot.json")
     profile = GameProfile(name="Sample Game", exe_path=str(tmp_path / "game.exe"))
     save_profiles([profile])
-    process = SimpleNamespace(pid=42, exe=profile.exe_path)
-    monkeypatch.setattr("wgo.detection.list_processes", lambda: [process])
+    monkeypatch.setattr("wgo.detection.matching_executables", lambda names: [(42, profile.exe_path)])
     monkeypatch.setattr(reporter, "get_process_gpu", lambda pid: "igpu")
     gpu = replace(GpuState.unavailable(), name="RTX 3070", utilization_pct=30, available=True)
     for reader in (reporter, sampler):
         monkeypatch.setattr(reader, "get_gpu_state_or_unavailable", lambda: gpu)
         monkeypatch.setattr(reader, "read_sensors", SensorSnapshot.unavailable)
         monkeypatch.setattr(reader, "top_consumers", lambda n: [])
-    clock = iter(range(0, 1000, 5))
-    monkeypatch.setattr(sampler, "_now", lambda: next(clock))
-    monkeypatch.setattr(sampler, "_sleep", lambda seconds: None)
+    clock = [0.0]
+    monkeypatch.setattr(sampler, "_now", lambda: clock[0])
+    monkeypatch.setattr(sampler, "_sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
     monkeypatch.setattr(sampler, "busiest_logical_cpu_pct", lambda: 25.0)
     monkeypatch.setattr(reporter, "get_battery_state", lambda: BatteryState(True, 100))
     monkeypatch.setattr(reporter, "get_power_plan", lambda: PowerPlan("custom", "Custom"))
@@ -183,3 +181,16 @@ def test_closed_input_declines_changes_and_preserves_existing_snapshot(
     assert main(["apply", running_game.name]) == 1
     assert "declined" in capsys.readouterr().err
     assert config.SNAPSHOT_PATH.read_bytes() == b"earlier snapshot"
+
+
+def test_live_stutter_report_keeps_transient_background_work(running_game, monkeypatch):
+    from wgo.system.processes import ProcessInfo
+
+    busy = [ProcessInfo(42, "game.exe", 310, 10), ProcessInfo(900, "updater.exe", 190, 10)]
+    readings = iter([[], busy, busy, []])
+    monkeypatch.setattr(sampler, "top_consumers", lambda n: next(readings, []))
+    monkeypatch.setattr(reporter, "get_process_gpu", lambda pid: "dgpu")
+    assert main(["diagnose", running_game.name, "--symptom", "stutter"]) == 0
+    report = next(config.LOG_DIR.glob("*.txt")).read_text(encoding="utf-8")
+    assert report.count("[BACKGROUND_HOG]") == 1
+    assert "updater.exe used 190.0% process CPU" in report

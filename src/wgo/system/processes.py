@@ -9,6 +9,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import psutil
+import pywintypes
+import win32api
+import win32con
 
 
 @dataclass(frozen=True)
@@ -19,7 +22,21 @@ class ProcessInfo:
     name: str
     cpu_percent: float
     rss_mb: float
-    exe: str | None = None
+
+
+def matching_executables(names: set[str]) -> list[tuple[int, str]]:
+    """Read executable paths for processes whose names match a registered game."""
+    matches = []
+    for proc in psutil.process_iter(["pid", "name"]):
+        if (proc.info.get("name") or "").casefold() not in names:
+            continue
+        try:
+            exe = proc.exe()
+        except (psutil.Error, OSError):
+            continue
+        if exe:
+            matches.append((proc.info["pid"], exe))
+    return matches
 
 
 def busiest_logical_cpu_pct() -> float | None:
@@ -31,39 +48,40 @@ def busiest_logical_cpu_pct() -> float | None:
 
 
 def list_processes() -> list[ProcessInfo]:
-    """Return a snapshot of all running processes with CPU% and RSS."""
+    """Read CPU and RSS for accessible processes without psutil's slow access-denied fallback."""
     snapshot: list[ProcessInfo] = []
-    for proc in psutil.process_iter(["pid", "name", "exe", "cpu_percent", "memory_info"]):
+    for proc in psutil.process_iter(["pid", "name"]):
         try:
-            info = proc.info
-            mem = info.get("memory_info")
-            snapshot.append(
-                ProcessInfo(
-                    pid=int(info["pid"]),
-                    name=str(info.get("name") or "<unknown>"),
-                    cpu_percent=float(info.get("cpu_percent") or 0.0),
-                    rss_mb=float(mem.rss / (1024 * 1024)) if mem else 0.0,
-                    exe=info.get("exe"),
+            access = win32con.PROCESS_QUERY_LIMITED_INFORMATION
+            win32api.OpenProcess(access, False, proc.pid).Close()
+            with proc.oneshot():
+                snapshot.append(
+                    ProcessInfo(
+                        pid=proc.pid,
+                        name=proc.info.get("name") or "<unknown>",
+                        cpu_percent=proc.cpu_percent(),
+                        rss_mb=proc.memory_info().rss / (1024 * 1024),
+                    )
                 )
-            )
-        except (psutil.NoSuchProcess, psutil.AccessDenied):
+        except (pywintypes.error, psutil.Error, OSError):
             continue
     return snapshot
 
 
-def top_consumers(n: int = 5) -> list[ProcessInfo]:
+def top_consumers(n: int = 5, *, processes: list[ProcessInfo] | None = None) -> list[ProcessInfo]:
     """Return the top N processes by CPU usage.
 
     Calls `list_processes()` and sorts by `cpu_percent` descending. If fewer
     than N processes exist, returns all of them.
     """
-    procs = [p for p in list_processes() if p.pid != 0]
+    procs = [p for p in (list_processes() if processes is None else processes) if p.pid != 0]
     procs.sort(key=lambda p: p.cpu_percent, reverse=True)
     return procs[:n]
 
 
-def top_memory_consumers(n: int = 5) -> list[ProcessInfo]:
+def top_memory_consumers(
+    n: int = 5, *, processes: list[ProcessInfo] | None = None
+) -> list[ProcessInfo]:
     """Return the top N processes by RSS (resident set size in MB)."""
-    procs = list_processes()
-    procs.sort(key=lambda p: p.rss_mb, reverse=True)
-    return procs[:n]
+    procs = list_processes() if processes is None else processes
+    return sorted(procs, key=lambda p: p.rss_mb, reverse=True)[:n]

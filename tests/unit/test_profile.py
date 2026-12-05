@@ -77,8 +77,7 @@ def test_profile_prints_battery_power_plan_and_top_processes(
     """wgo profile output must include battery, power plan, and top consumers."""
     monkeypatch.setattr("wgo.profile.get_battery_state", _fake_battery)
     monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
-    monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
-    monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
+    monkeypatch.setattr("wgo.profile.list_processes", _fake_top_consumers)
     monkeypatch.setattr("wgo.profile.get_gpu_state_or_unavailable", _fake_gpu_state)
     monkeypatch.setattr("wgo.profile.read_sensors", _fake_sensor_snapshot)
 
@@ -112,8 +111,7 @@ def test_profile_handles_no_battery_gracefully(
     """Desktops or broken batteries must not crash — degrade to 'unavailable'."""
     monkeypatch.setattr("wgo.profile.get_battery_state", lambda: None)
     monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
-    monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
-    monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
+    monkeypatch.setattr("wgo.profile.list_processes", _fake_top_consumers)
     monkeypatch.setattr("wgo.profile.get_gpu_state_or_unavailable", _fake_gpu_state)
     monkeypatch.setattr("wgo.profile.read_sensors", _fake_sensor_snapshot)
 
@@ -133,8 +131,7 @@ def test_profile_degrades_when_gpu_adapter_raises(
     """
     monkeypatch.setattr("wgo.profile.get_battery_state", _fake_battery)
     monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
-    monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
-    monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
+    monkeypatch.setattr("wgo.profile.list_processes", _fake_top_consumers)
 
     def _raising_get_gpu_state():
         raise AttributeError("nvmlDeviceGetMemoryInfo missing on this pynvml")

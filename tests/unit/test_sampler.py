@@ -363,6 +363,19 @@ def test_zero_duration_still_takes_one_read(monkeypatch: pytest.MonkeyPatch) -> 
     assert not sample.logical_cpu_available
 
 
+def test_slow_probe_is_not_restarted_when_it_cannot_fit_in_the_window(monkeypatch):
+    clock = _install(monkeypatch)
+
+    def unavailable():
+        clock.t += 2.0
+        return SensorSnapshot.unavailable()
+
+    monkeypatch.setattr("wgo.diagnosis.sampler.read_sensors", unavailable)
+    sample = take_live_sample(duration_s=6, interval_s=0.5)
+    assert sample.samples_taken == 2
+    assert clock.t == pytest.approx(6.0)
+
+
 def test_negative_duration_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
     _install(monkeypatch)
 
@@ -538,19 +551,13 @@ def test_empty_process_list_is_available_but_has_no_top_consumer(
 
 
 def test_idle_time_never_takes_a_spot_in_the_top_cpu_processes(monkeypatch) -> None:
-    from types import SimpleNamespace
-
     from wgo.system.processes import top_consumers
 
     rows = [
-        {"pid": 0, "name": "System Idle Process", "cpu_percent": 972.0},
-        {"pid": 15, "name": "helper.exe", "cpu_percent": 20.0},
+        ProcessInfo(pid=0, name="System Idle Process", cpu_percent=972.0, rss_mb=0.0),
+        ProcessInfo(pid=15, name="helper.exe", cpu_percent=20.0, rss_mb=2.0),
     ]
-    monkeypatch.setattr(
-        "wgo.system.processes.psutil.process_iter",
-        lambda attrs: [SimpleNamespace(info=row) for row in rows],
-    )
-    assert [p.pid for p in top_consumers(1)] == [15]
+    assert [p.pid for p in top_consumers(1, processes=rows)] == [15]
 
 
 def test_sampler_uses_the_crash_safe_nvml_entry_point() -> None:

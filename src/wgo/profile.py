@@ -13,7 +13,7 @@ import sys
 from wgo.gpu.nvml import format_gpu_report, get_gpu_state_or_unavailable
 from wgo.sensors.hwinfo import format_sensor_report, read_sensors
 from wgo.system.power import get_battery_state, get_power_plan
-from wgo.system.processes import ProcessInfo, top_consumers, top_memory_consumers
+from wgo.system.processes import ProcessInfo, list_processes, top_consumers, top_memory_consumers
 
 
 def _format_battery() -> str:
@@ -57,19 +57,19 @@ def _format_top_consumers(processes: list[ProcessInfo], label: str, value_attr: 
             else f"{p.rss_mb:.0f} MB RAM"
         )
         lines.append(f"  {i}. {p.name} (pid {p.pid}) — {value_str}")
-    lines.append(
-        "  — close background hogs or set their priority to Below Normal "
-        "to free up CPU/RAM for the game.\n"
-    )
+    lines.append("  — shows processes Windows allows this session to inspect.\n")
     return "\n".join(lines) + "\n"
 
 
 def format_profile_report() -> str:
+    processes = list_processes()
     sections = [
         _format_battery(),
         _format_power_plan(),
-        _format_top_consumers(top_consumers(5), "Top 5 CPU consumers", "cpu"),
-        _format_top_consumers(top_memory_consumers(5), "Top 5 RAM consumers", "rss"),
+        _format_top_consumers(top_consumers(5, processes=processes), "Top 5 CPU consumers", "cpu"),
+        _format_top_consumers(
+            top_memory_consumers(5, processes=processes), "Top 5 RAM consumers", "rss"
+        ),
         format_gpu_report([get_gpu_state_or_unavailable()]),
         format_sensor_report(read_sensors()),
     ]
