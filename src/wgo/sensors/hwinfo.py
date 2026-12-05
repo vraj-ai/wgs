@@ -17,7 +17,10 @@ GPU temp, GPU power, and VRM/motherboard temps.
 from __future__ import annotations
 
 import contextlib
+import math
 import socket
+import struct
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -28,12 +31,64 @@ HWINFO_HOST = "127.0.0.1"
 HWINFO_PORT = 27007
 _CONNECT_TIMEOUT_S = 2.0
 _READ_TIMEOUT_S = 3.0
+_REQUEST_LEN = 128
+_RESPONSE_HEADER_LEN = 132
+_MIN_FRAME_LEN = 68
+_FRAME_HEADER_LEN = 56
+_FRAME_DATA_ORIGIN = 12
+_MIN_GROUP_LEN = 136
+_MIN_VALUE_LEN = 292
+_MAX_PAYLOAD_BYTES = 8 * 1024 * 1024
+_MAX_GROUPS = 4096
+_MAX_VALUES = 65536
+_REQUEST_MAGIC = b"CRWH"
+_RESPONSE_MAGIC = b"RRWH"
+_PAYLOAD_MAGIC = b"PRWH"
+_HANDSHAKE_COMMAND = b"\x01"
+_POLL_COMMAND = b"\x02"
 
-_FLAG_SENSOR_NAMES = {
-    "prochot": ("PROCHOT",),
-    "bdprochot": ("BDPROCHOT",),
-    "thermal_status_2": ("Thermal Status 2", "Thermal Status"),
+_VALUE_TYPES = {
+    0: "none",
+    1: "temperature",
+    2: "voltage",
+    3: "rpm",
+    4: "current",
+    5: "power",
+    6: "clock",
+    7: "usage",
+    8: "general",
 }
+
+_PROCHOT_LABELS = (
+    "PROCHOT",
+    "CPU PROCHOT",
+    "PROCHOT CPU",
+    "PROCHOT (CPU)",
+    "IA: PROCHOT",
+    "Thermal Throttling (PROCHOT CPU)",
+    "Thermal Throttling PROCHOT CPU",
+)
+_BDPROCHOT_LABELS = (
+    "BDPROCHOT",
+    "BD PROCHOT",
+    "BD-PROCHOT",
+    "CPU BDPROCHOT",
+    "BDPROCHOT CPU",
+    "PROCHOT EXT",
+    "PROCHOT (EXT)",
+    "External PROCHOT",
+    "CPU PROCHOT EXT",
+    "Thermal Throttling (PROCHOT EXT)",
+    "Thermal Throttling PROCHOT EXT",
+    "XPRO",
+)
+_THERMAL_STATUS_2_LABELS = (
+    "Thermal Status 2",
+    "THERMAL_STATUS_2",
+    "Thermal Status #2",
+    "CPU Thermal Status 2",
+    "Thermal Status 2 (CPU)",
+)
 
 
 @dataclass(frozen=True)
@@ -71,86 +126,153 @@ def _try_connect(host: str, port: int) -> socket.socket | None:
 
 
 def _close_socket(sock: object) -> None:
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(OSError, AttributeError):
         sock.close()  # type: ignore[attr-defined]
 
 
-def _poll_sensors(sock: socket.socket) -> list[dict[str, object]]:
-    """Send a poll request and parse the response into a list of sensor dicts.
-
-    Each dict has: label (str), type (str), value (float), unit (str).
-
-    The full HWiNFO TCP protocol is binary (CRWH/RRWH/PRWH framing). For
-    Slice 7 we implement the framing minimally; if anything goes wrong we
-    return [] (caller treats as unavailable).
-    """
-    try:
-        sock.sendall(b"CRWH\x02" + b"\x00" * 123)
-        header = _recv_exact(sock, 132)
-        if not header or not header.startswith(b"RRWH\x02"):
-            return []
-        length_bytes = _recv_exact(sock, 4)
-        if not length_bytes:
-            return []
-        import struct
-
-        (length,) = struct.unpack("<I", length_bytes)
-        if length <= 0 or length > 1024 * 1024:
-            return []
-        payload = _recv_exact(sock, length)
-        if not payload:
-            return []
-        return _parse_payload(payload)
-    except OSError:
-        return []
+def _send_request(sock: socket.socket, command: bytes) -> None:
+    sock.sendall(_REQUEST_MAGIC + command + bytes(_REQUEST_LEN - 5))
 
 
-def _recv_exact(sock: socket.socket, n: int) -> bytes:
+def _apply_timeout(sock: socket.socket, seconds: float) -> None:
+    setter = getattr(sock, "settimeout", None)
+    if setter is not None:
+        setter(min(seconds, _READ_TIMEOUT_S))
+
+
+def _recv_exact(sock: socket.socket, size: int, deadline: float | None = None) -> bytes:
+    if deadline is None:
+        deadline = time.monotonic() + _READ_TIMEOUT_S
     buf = bytearray()
-    while len(buf) < n:
-        chunk = sock.recv(n - len(buf))
+    while len(buf) < size:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("HWiNFO response deadline exceeded")
+        _apply_timeout(sock, remaining)
+        chunk = sock.recv(size - len(buf))
         if not chunk:
-            return b""
+            raise ConnectionError("HWiNFO closed the connection")
         buf.extend(chunk)
     return bytes(buf)
 
 
-def _parse_payload(payload: bytes) -> list[dict[str, object]]:
-    """Parse the HWiNFO sensor payload into a list of dicts.
+def _read_message(sock: socket.socket, command: bytes, deadline: float) -> bytes:
+    _send_request(sock, command)
+    header = _recv_exact(sock, _RESPONSE_HEADER_LEN, deadline)
+    if header[:5] != _RESPONSE_MAGIC + command:
+        raise ValueError("unexpected HWiNFO response header")
+    (length,) = struct.unpack_from("<I", header, 12)
+    if length <= 0 or length > _MAX_PAYLOAD_BYTES:
+        raise ValueError("invalid HWiNFO payload length")
+    body = _recv_exact(sock, length, deadline)
+    if body[:5] != _PAYLOAD_MAGIC + command:
+        raise ValueError("unexpected HWiNFO payload header")
+    return body
 
-    This is a stub parser for Slice 7 — it returns an empty list on any
-    parsing error. A future iteration can port the full mkullber parser.
+
+def _handshake(sock: socket.socket, deadline: float) -> None:
+    body = _read_message(sock, _HANDSHAKE_COMMAND, deadline)
+    if len(body) < 72:
+        raise ValueError("short HWiNFO handshake response")
+
+
+def _poll_sensors(sock: socket.socket) -> list[dict[str, object]]:
+    """Handshake, poll sensors, and parse the response into sensor dicts.
+
+    Each dict has: label (str), type (str), value (float), unit (str).
+    Returns [] for any protocol, timeout, or parsing failure.
     """
+    deadline = time.monotonic() + _READ_TIMEOUT_S
     try:
-        import struct
+        _handshake(sock, deadline)
+        frame = _read_message(sock, _POLL_COMMAND, deadline)
+        return _parse_payload(frame)
+    except (OSError, ValueError, struct.error, IndexError):
+        return []
 
-        if len(payload) < 12 or not payload.startswith(b"PRWH\x02"):
+
+def _range_fits(base: int, count: int, stride: int, size: int) -> bool:
+    if count <= 0:
+        return True
+    if base < _FRAME_HEADER_LEN or stride <= 0:
+        return False
+    return base + count * stride <= size
+
+
+def _decode_text(raw: bytes) -> str:
+    return raw.split(b"\x00", 1)[0].decode("latin-1").strip()
+
+
+def _parse_payload(payload: bytes) -> list[dict[str, object]]:
+    """Parse a PRWH2 sensor frame into a list of sensor dicts."""
+    try:
+        if len(payload) < _MIN_FRAME_LEN or payload[:5] != _PAYLOAD_MAGIC + _POLL_COMMAND:
             return []
-        (count,) = struct.unpack_from("<I", payload, 8)
+        (
+            _data_len,
+            _data_name,
+            _x1,
+            _x2,
+            _timestamp,
+            _x3,
+            groups_offset,
+            group_len,
+            groups_count,
+            values_offset,
+            value_len,
+            values_count,
+        ) = struct.unpack_from("<I4sIIIIIIIIII", payload, 8)
+        if group_len < _MIN_GROUP_LEN or value_len < _MIN_VALUE_LEN:
+            return []
+        if groups_count > _MAX_GROUPS or values_count > _MAX_VALUES:
+            return []
+        group_base = groups_offset + _FRAME_DATA_ORIGIN
+        value_base = values_offset + _FRAME_DATA_ORIGIN
+        if not _range_fits(group_base, groups_count, group_len, len(payload)):
+            return []
+        if not _range_fits(value_base, values_count, value_len, len(payload)):
+            return []
         sensors: list[dict[str, object]] = []
-        offset = 12
-        for _ in range(count):
-            if offset + 8 > len(payload):
-                break
-            (label_len, value_len) = struct.unpack_from("<II", payload, offset)
-            offset += 8
-            if label_len <= 0 or value_len <= 0:
-                break
-            label_bytes = payload[offset : offset + label_len]
-            offset += label_len
-            value_bytes = payload[offset : offset + value_len]
-            offset += value_len
-            try:
-                label = label_bytes.rstrip(b"\x00").decode("utf-8", errors="replace")
-                (value,) = struct.unpack("<d", value_bytes[:8])
-            except (UnicodeDecodeError, struct.error):
+        for index in range(values_count):
+            offset = value_base + index * value_len
+            (
+                _leading,
+                _group_id,
+                _nr_in_group,
+                _b2,
+                _b3,
+                value_type,
+                raw_label,
+                _raw_user_label,
+                raw_unit,
+            ) = struct.unpack_from("<IIBBBB128s128s16s", payload, offset)
+            (current,) = struct.unpack_from("<d", payload, offset + 284)
+            label = _decode_text(raw_label)
+            if not label or not math.isfinite(current):
                 continue
             sensors.append(
-                {"label": label, "type": "general", "value": float(value), "unit": ""}
+                {
+                    "label": label,
+                    "type": _VALUE_TYPES.get(value_type, "general"),
+                    "value": float(current),
+                    "unit": _decode_text(raw_unit),
+                }
             )
         return sensors
-    except (struct.error, IndexError):
+    except (struct.error, IndexError, ValueError):
         return []
+
+
+def _normalize_label(label: str) -> str:
+    return " ".join(label.casefold().replace("_", " ").replace("-", " ").split())
+
+
+def _finite_float(value: object) -> float | None:
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _build_snapshot(sensors: Sequence[dict[str, object]]) -> SensorSnapshot:
@@ -158,40 +280,41 @@ def _build_snapshot(sensors: Sequence[dict[str, object]]) -> SensorSnapshot:
     if not sensors:
         return SensorSnapshot.unavailable()
 
-    by_label: dict[str, dict[str, object]] = {
-        str(s.get("label", "")): s for s in sensors
-    }
+    entries = [
+        (_normalize_label(str(sensor.get("label", ""))), sensor.get("value")) for sensor in sensors
+    ]
 
-    def _value(label: str) -> float | None:
-        s = by_label.get(label)
-        if s is None:
-            return None
-        v = s.get("value")
-        if v is None:
-            return None
-        try:
-            return float(v)  # type: ignore[arg-type]
-        except (TypeError, ValueError):
-            return None
-
-    def _flag(name: str) -> bool | None:
-        for label in _FLAG_SENSOR_NAMES.get(name, ()):
-            v = _value(label)
-            if v is not None:
-                return bool(v)
+    def _value(*labels: str) -> float | None:
+        for label in labels:
+            target = _normalize_label(label)
+            for normalized, raw_value in entries:
+                if normalized == target:
+                    value = _finite_float(raw_value)
+                    if value is not None:
+                        return value
         return None
 
-    cpu_temp = _value("CPU Temperature") or _value("CPU (Tctl/Tdie)")
+    def _flag(labels: tuple[str, ...]) -> bool | None:
+        aliases = {_normalize_label(label) for label in labels}
+        observed = [bool(value) for label, value in entries if label in aliases and value in (0, 1)]
+        return any(observed) if observed else None
+
+    cpu_temp = _value(
+        "CPU Temperature",
+        "CPU Package",
+        "Core Max",
+        "CPU (Tctl/Tdie)",
+    )
     pkg_power = _value("CPU Package Power")
     gpu_temp = _value("GPU Temperature")
-    gpu_power = _value("GPU Power") or _value("GPU Chip Power Draw")
-    vrm_temp = _value("VRM") or _value("Motherboard VRM")
-    mobo_temp = _value("Motherboard")
+    gpu_power = _value("GPU Power", "GPU Chip Power Draw", "GPU Power (Total)")
+    vrm_temp = _value("VRM", "Motherboard VRM", "VRM Temperature")
+    mobo_temp = _value("Motherboard", "Motherboard Temperature")
 
     core_clocks: list[float] = []
     i = 0
     while True:
-        v = _value(f"Core #{i} Clock") or _value(f"Core {i} Clock")
+        v = _value(f"Core #{i} Clock", f"Core {i} Clock")
         if v is None:
             break
         core_clocks.append(v)
@@ -202,9 +325,9 @@ def _build_snapshot(sensors: Sequence[dict[str, object]]) -> SensorSnapshot:
         cpu_temp_c=cpu_temp,
         cpu_package_power_w=pkg_power,
         core_clocks_mhz=core_clocks,
-        prochot=_flag("prochot"),
-        bdprochot=_flag("bdprochot"),
-        thermal_status_2=_flag("thermal_status_2"),
+        prochot=_flag(_PROCHOT_LABELS),
+        bdprochot=_flag(_BDPROCHOT_LABELS),
+        thermal_status_2=_flag(_THERMAL_STATUS_2_LABELS),
         gpu_temp_c=gpu_temp,
         gpu_power_w=gpu_power,
         vrm_temp_c=vrm_temp,
