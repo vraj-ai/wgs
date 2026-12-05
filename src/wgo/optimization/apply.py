@@ -35,10 +35,11 @@ commands never reach this module.
 from __future__ import annotations
 
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from wgo.cli_text import unknown_game
 from wgo.diagnosis.engine import BottleneckKind
 from wgo.elevation import ensure_elevated
 from wgo.framecap.rtss import (
@@ -50,12 +51,13 @@ from wgo.gpu.assignment import get_windows_gpu_preference, set_windows_gpu_prefe
 from wgo.gpu.nvapi import read_drs_setting, write_drs_setting
 from wgo.optimization.snapshot import SettingChange, save_snapshot
 from wgo.profiles import get_game
-from wgo.system.power import get_power_plan, set_power_plan
+from wgo.system.power import PowerPlan, get_power_plan, list_power_plans, set_power_plan
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
-    from wgo.diagnosis.engine import Bottleneck
+    from wgo.diagnosis.engine import Bottleneck, Symptom
+    from wgo.diagnosis.reporter import Diagnosis
     from wgo.profiles import GameProfile
 
 
@@ -97,11 +99,7 @@ _RISKY_FIX_KINDS = frozenset(
     }
 )
 
-_NOTHING_TO_APPLY = (
-    "no safe fixes to apply for '{game}' — the profile has no power plan, no "
-    "NVIDIA settings, no frame cap, and the diagnosis found no wrong-GPU "
-    "problem. Run `wgo diagnose {game}` first."
-)
+_NOTHING_TO_APPLY = "No safe fixes for '{game}'. No power plan, GPU setting or frame cap selected."
 
 
 @dataclass(frozen=True)
@@ -132,24 +130,64 @@ class ApplyResult:
     snapshot_path: str | None = None
 
 
-def _plan_power_plan(profile: GameProfile) -> PlannedFix | str | None:
+def _recommended_power_plan(diagnosis: Diagnosis) -> PowerPlan | None:
+    if diagnosis.system_state.power_source != "AC power" or not any(
+        f.kind is BottleneckKind.POWER for f in diagnosis.findings
+    ):
+        return None
+    installed = list_power_plans()
+    for name in ("Ultimate Performance", "High Performance"):
+        for plan in installed:
+            if _POWER_PLAN_NAMES.get(plan.guid, plan.name).casefold() == name.casefold():
+                return PowerPlan(plan.guid, name)
+    print("No installed High Performance or Ultimate Performance power plan was found.")
+    return None
+
+
+def _choose_frame_cap(target_fps: int | None) -> int | None:
+    if type(target_fps) is int and 0 < target_fps <= 0xFFFFFFFF:
+        return target_fps
+    while True:
+        try:
+            answer = input("Frame cap in FPS (use your display refresh rate, Enter to skip): ")
+        except EOFError:
+            return None
+        if not answer.strip():
+            return None
+        try:
+            fps = int(answer)
+        except ValueError:
+            fps = 0
+        if 0 < fps <= 0xFFFFFFFF:
+            return fps
+        print("Enter a positive whole number of frames per second.")
+
+
+def _plan_power_plan(
+    profile: GameProfile, recommendation: PowerPlan | None
+) -> PlannedFix | str | None:
     """Step 1. Returns a fix, an error message, or None when not applicable."""
-    if not profile.power_plan:
+    if profile.power_plan:
+        target = PowerPlan(profile.power_plan, _POWER_PLAN_NAMES.get(profile.power_plan, "custom"))
+    elif recommendation:
+        target = recommendation
+    else:
         return None
     before = get_power_plan()
     if before is None:
         return "cannot read current power plan — is powercfg available?"
-    after_name = _POWER_PLAN_NAMES.get(profile.power_plan, "custom")
+    if target.guid.casefold() == before.guid.casefold():
+        return None
     return PlannedFix(
         type="power_plan",
         key="active",
         before={"guid": before.guid, "name": before.name},
-        after={"guid": profile.power_plan, "name": after_name},
-        target=profile.power_plan,
+        after={"guid": target.guid, "name": target.name},
+        target=target.guid,
         adapter_target=None,
         summary=(
-            f"Power plan: {before.name} -> {after_name} "
-            f"({before.guid} -> {profile.power_plan})"
+            f"Power plan: {before.name} -> {target.name} "
+            f"({before.guid} -> {target.guid})"
         ),
         why=(
             "High Performance / Ultimate Performance reduces CPU power "
@@ -289,13 +327,13 @@ def _plan_frame_cap(profile: GameProfile, exe_name: str) -> PlannedFix | None:
 
 
 def _build_plan(
-    profile: GameProfile, findings: Sequence[Bottleneck]
+    profile: GameProfile, findings: Sequence[Bottleneck], recommended_plan: PowerPlan | None
 ) -> tuple[list[PlannedFix], str | None]:
     """Resolve the safe-fix set, in ADR 0006 order. Reads only — no mutations."""
     exe_name = Path(profile.exe_path).name
     plan: list[PlannedFix] = []
 
-    power = _plan_power_plan(profile)
+    power = _plan_power_plan(profile, recommended_plan)
     if isinstance(power, str):
         return [], power
     if power is not None:
@@ -349,6 +387,8 @@ def apply_optimizations(
     confirm: bool = True,
     dry_run: bool = False,
     findings: Sequence[Bottleneck] | None = None,
+    *,
+    symptom: Symptom | None = None,
 ) -> ApplyResult:
     """Apply the safe-fix set for the given game profile.
 
@@ -361,30 +401,41 @@ def apply_optimizations(
             the WHY, gates the GPU-preference fix on an actual WRONG_GPU
             finding, and surfaces risky fixes. Its `recommended_changes` text
             is *never* executed.
+        symptom: collect a fresh diagnosis for this symptom and resolve its
+            targets. The CLI and menu use this path.
 
     Returns:
         An `ApplyResult`. `snapshot_path` is set whenever anything was mutated.
     """
-    # INV-SEC-2: one elevation for the whole batch, before any adapter runs.
-    if not is_elevated() and not ensure_elevated():
-        return ApplyResult(
-            success=False,
-            applied=[],
-            skipped=["all"],
-            message="elevation declined — cannot apply system changes.",
-        )
-
     profile = get_game(game_name)
     if profile is None:
         return ApplyResult(
             success=False,
             applied=[],
             skipped=[],
-            message=f"no game named '{game_name}' — run `wgo add-game` first.",
+            message=unknown_game(game_name),
         )
 
+    if not dry_run and not is_elevated():
+        relaunch = ["apply"]
+        if symptom is not None:
+            relaunch.extend(["--symptom", symptom.value])
+        if not ensure_elevated([*relaunch, "--", game_name]):
+            return ApplyResult(False, [], ["all"], "Elevation declined. No changes applied.")
+
+    recommended_plan = None
+    if symptom is not None:
+        from wgo.diagnosis.reporter import collect_diagnosis
+
+        diagnosis = collect_diagnosis(profile, symptom)
+        findings = diagnosis.findings
+        if not profile.power_plan:
+            recommended_plan = _recommended_power_plan(diagnosis)
+        if profile.frame_cap is None and any(f.kind is BottleneckKind.VSYNC for f in findings):
+            profile = replace(profile, frame_cap=_choose_frame_cap(profile.target_fps))
+
     findings = list(findings or [])
-    plan, error = _build_plan(profile, findings)
+    plan, error = _build_plan(profile, findings, recommended_plan)
     if error is not None:
         return ApplyResult(success=False, applied=[], skipped=[], message=error)
 
@@ -393,7 +444,7 @@ def apply_optimizations(
 
     if not plan:
         return ApplyResult(
-            success=False,
+            success=dry_run and symptom is not None,
             applied=[],
             skipped=[],
             message=_NOTHING_TO_APPLY.format(game=game_name),
@@ -431,12 +482,14 @@ def apply_optimizations(
 
     for step, fix in enumerate(plan, start=1):
         sys.stdout.write(f"\n[{step}/{len(plan)}] {fix.summary}\n  WHY: {fix.why}\n")
-        if confirm and input("Apply this change? [y/N] ").strip().lower() not in {
-            "y",
-            "yes",
-        }:
-            skipped.append(f"{fix.type} (declined)")
-            continue
+        if confirm:
+            try:
+                answer = input("Apply this change? [y/N] ")
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() not in {"y", "yes"}:
+                skipped.append(f"{fix.type} (declined)")
+                continue
 
         # Nothing below this line runs before this step's before-value is on disk.
         changes.append(

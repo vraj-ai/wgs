@@ -412,7 +412,7 @@ def test_report_contains_symptom_sample_findings_and_fixes(
     assert "Findings" in text
     assert "Recommended fixes" in text
     assert "integrated GPU" in text  # the WHY, not just the label
-    assert "wgo apply fortnite" in text
+    assert "wgo apply -- 'Fortnite'" in text
 
 
 def test_report_path_is_returned_and_announced(
@@ -524,7 +524,9 @@ def test_unknown_game_still_refuses_and_writes_nothing(
     """A game that was never registered is a user error, not a degraded run."""
     assert reporter.run_diagnose("Nonexistent") == 1
     assert not env.logs.exists() or list(env.logs.glob("*.txt")) == []
-    assert "no game named" in capsys.readouterr().err
+    error = capsys.readouterr().err
+    assert "no game named" in error.lower()
+    assert "wgo list" in error
 
 
 # --------------------------------------------------------------------------
@@ -706,6 +708,24 @@ def test_unavailable_psutil_never_prints_the_sentinel(
     assert reporter.run_diagnose(GAME.name) == 0
     section = _sample_section(_only_report(env.logs).read_text(encoding="utf-8"))
     assert "-1" not in section, section
+
+
+def test_failed_core_counters_preserve_process_observations_without_a_cpu_claim(
+    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    env.running_pid = 4242
+    env.sample = _sample(gpu_util_avg=15.0, peak_cpu_thread_pct=-1.0)
+    monkeypatch.setattr(
+        reporter, "top_consumers", lambda n: [SimpleNamespace(pid=3, name="helper.exe", cpu_percent=900)]
+    )
+    assert reporter.run_diagnose(GAME.name, symptom=Symptom.FPS_LOW) == 0
+    report = _only_report(env.logs).read_text(encoding="utf-8")
+    sample = _sample_section(report)
+    cpu_line = next(line for line in sample.splitlines() if line.startswith("Peak logical CPU:"))
+    assert "unavailable" in cpu_line
+    assert "chrome.exe" in sample
+    assert "[CPU]" not in report
+    assert "-1%" not in report
 
 
 def test_unavailable_hwinfo_reports_throttling_as_unknown(

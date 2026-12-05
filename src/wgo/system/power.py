@@ -49,27 +49,34 @@ def get_battery_state() -> BatteryState | None:
     )
 
 
-def get_power_plan() -> PowerPlan | None:
-    """Return the active Windows power plan by parsing `powercfg /getactivescheme`.
-
-    Returns None if powercfg is missing or the output cannot be parsed.
-    """
+def _read_plans(command: str) -> list[PowerPlan]:
     try:
         result = subprocess.run(
-            ["powercfg", "/getactivescheme"],
+            ["powercfg", command],
             capture_output=True,
             text=True,
             check=False,
-            shell=False,
+            timeout=2,
         )
-    except FileNotFoundError:
-        return None
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    if result.returncode:
+        return []
+    return [
+        PowerPlan(guid.lower(), name.strip())
+        for guid, name in _POWERCFG_RE.findall(result.stdout)
+    ]
 
-    output = (result.stdout or "") + (result.stderr or "")
-    match = _POWERCFG_RE.search(output)
-    if not match:
-        return None
-    return PowerPlan(guid=match.group(1), name=match.group(2).strip())
+
+def list_power_plans() -> list[PowerPlan]:
+    """Read installed power plans without activating or creating one."""
+    return _read_plans("/list")
+
+
+def get_power_plan() -> PowerPlan | None:
+    """Read the active Windows power plan."""
+    plans = _read_plans("/getactivescheme")
+    return next(iter(plans), None)
 
 
 def set_power_plan(guid: str) -> bool:

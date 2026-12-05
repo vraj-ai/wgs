@@ -34,7 +34,7 @@ from dataclasses import dataclass
 
 from wgo.gpu.nvml import get_gpu_state_or_unavailable
 from wgo.sensors.hwinfo import read_sensors
-from wgo.system.processes import top_consumers
+from wgo.system.processes import busiest_logical_cpu_pct, top_consumers
 
 DEFAULT_DURATION_S = 10.0
 DEFAULT_INTERVAL_S = 0.5
@@ -76,13 +76,17 @@ class LiveSample:
     gpu_util_max: float
     gpu_power_avg_w: float
     peak_cpu_thread_pct: float
-    any_prochot: bool
-    any_bdprochot: bool
+    any_prochot: bool | None
+    any_bdprochot: bool | None
     top_consumer: TopConsumer | None
     samples_taken: int
     nvml_available: bool
     hwinfo_available: bool
     psutil_available: bool
+
+    @property
+    def logical_cpu_available(self) -> bool:
+        return self.peak_cpu_thread_pct != UNAVAILABLE
 
 
 def _read_gpu() -> tuple[float, float] | None:
@@ -96,7 +100,7 @@ def _read_gpu() -> tuple[float, float] | None:
     return float(state.utilization_pct), float(state.power_w)
 
 
-def _read_sensors() -> tuple[bool, bool] | None:
+def _read_sensors() -> tuple[bool | None, bool | None] | None:
     """One HWiNFO read as `(prochot, bdprochot)`, or None if unavailable."""
     try:
         snapshot = read_sensors()
@@ -104,7 +108,7 @@ def _read_sensors() -> tuple[bool, bool] | None:
         return None
     if not snapshot.available:
         return None
-    return bool(snapshot.prochot), bool(snapshot.bdprochot)
+    return snapshot.prochot, snapshot.bdprochot
 
 
 def _read_processes() -> list[tuple[str, float]] | None:
@@ -142,9 +146,12 @@ def take_live_sample(
 
     gpu_utils: list[float] = []
     gpu_powers: list[float] = []
-    peaks_by_name: dict[str, float] = {}
-    any_prochot = False
-    any_bdprochot = False
+    top_consumer: TopConsumer | None = None
+    peak_cpu_thread_pct = UNAVAILABLE
+    cpu_primed = False
+    processes_primed = False
+    any_prochot: bool | None = None
+    any_bdprochot: bool | None = None
     nvml_available = False
     hwinfo_available = False
     psutil_available = False
@@ -152,6 +159,12 @@ def take_live_sample(
 
     start = _now()
     while True:
+        cpu_pct = busiest_logical_cpu_pct()
+        if cpu_pct is not None:
+            if cpu_primed:
+                peak_cpu_thread_pct = max(peak_cpu_thread_pct, cpu_pct)
+            cpu_primed = True
+
         gpu_read = _read_gpu()
         if gpu_read is not None:
             nvml_available = True
@@ -161,16 +174,20 @@ def take_live_sample(
         sensor_read = _read_sensors()
         if sensor_read is not None:
             hwinfo_available = True
-            any_prochot = any_prochot or sensor_read[0]
-            any_bdprochot = any_bdprochot or sensor_read[1]
+            prochot, bdprochot = sensor_read
+            if prochot is not None:
+                any_prochot = any_prochot or prochot
+            if bdprochot is not None:
+                any_bdprochot = any_bdprochot or bdprochot
 
         process_read = _read_processes()
         if process_read is not None:
-            psutil_available = True
-            for name, cpu_pct in process_read:
-                previous = peaks_by_name.get(name)
-                if previous is None or cpu_pct > previous:
-                    peaks_by_name[name] = cpu_pct
+            if processes_primed:
+                psutil_available = True
+                for name, process_pct in process_read:
+                    if top_consumer is None or process_pct > top_consumer.peak_cpu_pct:
+                        top_consumer = TopConsumer(name, process_pct)
+            processes_primed = True
 
         samples_taken += 1
 
@@ -190,26 +207,14 @@ def take_live_sample(
         sum(gpu_powers) / len(gpu_powers) if gpu_powers else UNAVAILABLE
     )
 
-    top_consumer: TopConsumer | None = None
-    if peaks_by_name:
-        name, peak = max(peaks_by_name.items(), key=lambda item: item[1])
-        top_consumer = TopConsumer(name=name, peak_cpu_pct=peak)
-
-    if not psutil_available:
-        peak_cpu_thread_pct = UNAVAILABLE
-    elif top_consumer is None:
-        peak_cpu_thread_pct = 0.0
-    else:
-        peak_cpu_thread_pct = top_consumer.peak_cpu_pct
-
     return LiveSample(
         gpu_util_min=gpu_util_min,
         gpu_util_avg=gpu_util_avg,
         gpu_util_max=gpu_util_max,
         gpu_power_avg_w=gpu_power_avg_w,
         peak_cpu_thread_pct=peak_cpu_thread_pct,
-        any_prochot=any_prochot,
-        any_bdprochot=any_bdprochot,
+        any_prochot=any_prochot if hwinfo_available else False,
+        any_bdprochot=any_bdprochot if hwinfo_available else False,
         top_consumer=top_consumer,
         samples_taken=samples_taken,
         nvml_available=nvml_available,

@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import sys
 
+from wgo.cli_text import game_command, unknown_game
+
 
 def pick_exe(initialdir: str | None = None, title: str = "Select game executable") -> str:
     """Open a native Windows file picker filtered to .exe files.
@@ -57,8 +59,8 @@ def run_add_game() -> int:
 
     sys.stdout.write(f"Added '{name}' → {exe_path}\n")
     sys.stdout.write(
-        "  — next, run `wgo list` to verify, or `wgo apply "
-        f"{name.lower().replace(' ', '-')}` once Slice 8 lands.\n"
+        f"Run `{game_command('diagnose', name)}` to diagnose it, "
+        "or `wgo list` to see saved games.\n"
     )
     return 0
 
@@ -86,5 +88,5 @@ def run_delete(name: str) -> int:
     if delete_game(name):
         sys.stdout.write(f"Deleted '{name}'.\n")
         return 0
-    sys.stderr.write(f"error: no game named '{name}' found.\n")
+    sys.stderr.write(f"error: {unknown_game(name)}\n")
     return 1

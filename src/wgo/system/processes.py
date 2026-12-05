@@ -19,12 +19,21 @@ class ProcessInfo:
     name: str
     cpu_percent: float
     rss_mb: float
+    exe: str | None = None
+
+
+def busiest_logical_cpu_pct() -> float | None:
+    try:
+        values = psutil.cpu_percent(interval=None, percpu=True)
+    except (psutil.Error, OSError):
+        return None
+    return max(values, default=None)
 
 
 def list_processes() -> list[ProcessInfo]:
     """Return a snapshot of all running processes with CPU% and RSS."""
     snapshot: list[ProcessInfo] = []
-    for proc in psutil.process_iter(["pid", "name", "cpu_percent", "memory_info"]):
+    for proc in psutil.process_iter(["pid", "name", "exe", "cpu_percent", "memory_info"]):
         try:
             info = proc.info
             mem = info.get("memory_info")
@@ -34,6 +43,7 @@ def list_processes() -> list[ProcessInfo]:
                     name=str(info.get("name") or "<unknown>"),
                     cpu_percent=float(info.get("cpu_percent") or 0.0),
                     rss_mb=float(mem.rss / (1024 * 1024)) if mem else 0.0,
+                    exe=info.get("exe"),
                 )
             )
         except (psutil.NoSuchProcess, psutil.AccessDenied):
@@ -47,7 +57,7 @@ def top_consumers(n: int = 5) -> list[ProcessInfo]:
     Calls `list_processes()` and sorts by `cpu_percent` descending. If fewer
     than N processes exist, returns all of them.
     """
-    procs = list_processes()
+    procs = [p for p in list_processes() if p.pid != 0]
     procs.sort(key=lambda p: p.cpu_percent, reverse=True)
     return procs[:n]
 

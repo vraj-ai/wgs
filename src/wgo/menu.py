@@ -97,13 +97,13 @@ def _dispatch(choice: int) -> int:
     elif hint.startswith("wgo apply"):
         sys.stdout.write("Enter game name to apply: ")
         name = input().strip()
-        from wgo.optimization.apply import apply_optimizations  # noqa: PLC0415
+        from wgo.cli import main
 
-        apply_optimizations(name, confirm=True)
+        main(["apply", "--", name])
     elif hint == "wgo revert":
-        from wgo.optimization.revert import revert_last_apply  # noqa: PLC0415
+        from wgo.cli import main
 
-        revert_last_apply()
+        main(["revert"])
     elif hint == "wgo add-game":
         from wgo.add_game import run_add_game  # noqa: PLC0415
 

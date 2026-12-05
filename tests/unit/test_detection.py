@@ -6,6 +6,8 @@ calls — the adapter boundary is mocked.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from wgo.detection import detect_running_game
@@ -17,9 +19,20 @@ def _profile(name: str, exe: str) -> GameProfile:
 
 
 def _process(pid: int, exe: str | None) -> object:
-    from types import SimpleNamespace
-
     return SimpleNamespace(pid=pid, exe=exe)
+
+
+def test_detection_reads_executable_path_from_the_process_adapter(monkeypatch, tmp_path) -> None:
+    game = _profile("Game", str(tmp_path / "Game.exe"))
+    fields = {"pid": 127, "name": "Game.exe", "exe": game.exe_path}
+
+    def process_iter(attrs):
+        return [SimpleNamespace(info={key: fields.get(key) for key in attrs})]
+
+    monkeypatch.setattr("psutil.process_iter", process_iter)
+    result = detect_running_game([game])
+    assert result is not None
+    assert result.pid == 127
 
 
 def test_no_match_returns_empty_result(monkeypatch: pytest.MonkeyPatch) -> None:

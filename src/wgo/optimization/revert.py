@@ -186,7 +186,7 @@ def revert_last_apply() -> RevertResult:
 
     # INV-SEC-2: one elevation for the whole restore batch, and only once we
     # know there is something to restore.
-    if not is_elevated() and not ensure_elevated():
+    if not is_elevated() and not ensure_elevated(["revert"]):
         return RevertResult(
             success=False,
             message="elevation declined — cannot revert system changes.",

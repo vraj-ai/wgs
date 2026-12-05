@@ -63,7 +63,7 @@ def detect_running_game(profiles: Sequence[GameProfile]) -> DetectionResult | No
 
     matches: list[ProcessMatch] = []
     for proc in processes:
-        exe = getattr(proc, "exe", None)
+        exe = proc.exe
         if not exe:
             continue
         normalized = _normalize(exe)

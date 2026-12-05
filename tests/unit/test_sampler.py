@@ -107,6 +107,7 @@ def _install(
     gpu=None,
     sensors=None,
     procs=None,
+    logical_cpus=None,
 ) -> _FakeClock:
     """Patch the clock and all three adapters at the sampler's own seams."""
     clock = _FakeClock()
@@ -123,6 +124,11 @@ def _install(
     monkeypatch.setattr(
         "wgo.diagnosis.sampler.top_consumers",
         (lambda n=5: procs()) if procs is not None else (lambda n=5: _procs()),
+    )
+    readings = logical_cpus or _script([[4.0, 21.0]])
+    monkeypatch.setattr(
+        "wgo.system.processes.psutil.cpu_percent",
+        lambda *, interval, percpu: readings(),
     )
     return clock
 
@@ -187,7 +193,7 @@ def test_live_sample_is_frozen(monkeypatch: pytest.MonkeyPatch) -> None:
     a mutable `top_consumer` would leave the aggregate editable in practice."""
     _install(monkeypatch, procs=_script([_procs(("chrome.exe", 44.0))]))
 
-    sample = take_live_sample(duration_s=0.0, interval_s=0.5)
+    sample = take_live_sample(duration_s=0.5, interval_s=0.5)
 
     with pytest.raises((AttributeError, TypeError)):
         sample.gpu_util_avg = 99.0  # type: ignore[misc]
@@ -214,7 +220,7 @@ def test_top_consumer_is_the_process_with_the_highest_peak(
 
     assert sample.samples_taken == 3
     assert sample.top_consumer == TopConsumer(name="Discord.exe", peak_cpu_pct=55.0)
-    assert sample.peak_cpu_thread_pct == 55.0
+    assert sample.peak_cpu_thread_pct == 21.0
 
 
 def test_repeated_reads_fix_the_psutil_cold_start_zero(
@@ -234,11 +240,18 @@ def test_repeated_reads_fix_the_psutil_cold_start_zero(
         ]
     )
     _install(monkeypatch, procs=reads)
+    per_cpu = _script([[100.0, 100.0], [7.0, 36.0], [14.0, 8.0]])
+
+    def cpu_percent(*, interval, percpu):
+        assert interval is None and percpu
+        return per_cpu()
+
+    monkeypatch.setattr("wgo.system.processes.psutil.cpu_percent", cpu_percent)
 
     sample = take_live_sample(duration_s=1.0, interval_s=0.5)
 
     assert sample.samples_taken >= 2
-    assert sample.peak_cpu_thread_pct == 82.0
+    assert sample.peak_cpu_thread_pct == 36.0
     assert sample.top_consumer is not None
     assert sample.top_consumer.name == "Fortnite.exe"
 
@@ -292,6 +305,15 @@ def test_flags_false_when_never_set(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sample.any_bdprochot is False
 
 
+def test_missing_individual_flag_stays_unknown_in_report(monkeypatch: pytest.MonkeyPatch) -> None:
+    from wgo.diagnosis.reporter import format_live_sample, unobserved_inputs
+
+    _install(monkeypatch, sensors=_script([SensorSnapshot(available=True, prochot=False)]))
+    sample = take_live_sample(duration_s=0.5, interval_s=0.5)
+    assert "PROCHOT no / BDPROCHOT unavailable" in format_live_sample(sample)
+    assert any("BDPROCHOT" in item for item in unobserved_inputs(sample, "dgpu", game_running=True))
+
+
 # --------------------------------------------------------------------------
 # INV-SAMPLE-1 — 10 s default window, mocked clock, never oversleeps
 # --------------------------------------------------------------------------
@@ -338,6 +360,7 @@ def test_zero_duration_still_takes_one_read(monkeypatch: pytest.MonkeyPatch) -> 
 
     assert sample.samples_taken == 1
     assert clock.sleeps == []
+    assert not sample.logical_cpu_available
 
 
 def test_negative_duration_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -378,7 +401,7 @@ def test_nvml_unavailable_flags_source_but_others_still_aggregate(
     assert sample.hwinfo_available is True
     assert sample.psutil_available is True
     assert sample.any_prochot is True
-    assert sample.peak_cpu_thread_pct == 44.0
+    assert sample.peak_cpu_thread_pct == 21.0
     assert sample.gpu_util_avg == -1.0
     assert sample.gpu_power_avg_w == -1.0
 
@@ -435,7 +458,7 @@ def test_nvml_raising_degrades_instead_of_crashing(
 
     assert sample.nvml_available is False
     assert sample.psutil_available is True
-    assert sample.peak_cpu_thread_pct == 33.0
+    assert sample.peak_cpu_thread_pct == 21.0
 
 
 def test_hwinfo_raising_degrades_instead_of_crashing(
@@ -454,7 +477,7 @@ def test_hwinfo_raising_degrades_instead_of_crashing(
     assert sample.gpu_util_max == 70.0
 
 
-def test_psutil_raising_degrades_instead_of_crashing(
+def test_process_list_failure_preserves_logical_cpu_readings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install(
@@ -467,7 +490,7 @@ def test_psutil_raising_degrades_instead_of_crashing(
 
     assert sample.psutil_available is False
     assert sample.top_consumer is None
-    assert sample.peak_cpu_thread_pct == -1.0
+    assert sample.peak_cpu_thread_pct == 21.0
     assert sample.nvml_available is True
 
 
@@ -481,6 +504,7 @@ def test_every_source_down_still_returns_a_sample(
         gpu=_raiser(RuntimeError("no gpu")),
         sensors=_raiser(OSError("no hwinfo")),
         procs=_raiser(RuntimeError("no psutil")),
+        logical_cpus=_raiser(OSError("no CPU counters")),
     )
 
     sample = take_live_sample(duration_s=1.0, interval_s=0.5)
@@ -510,7 +534,23 @@ def test_empty_process_list_is_available_but_has_no_top_consumer(
 
     assert sample.psutil_available is True
     assert sample.top_consumer is None
-    assert sample.peak_cpu_thread_pct == 0.0
+    assert sample.peak_cpu_thread_pct == 21.0
+
+
+def test_idle_time_never_takes_a_spot_in_the_top_cpu_processes(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from wgo.system.processes import top_consumers
+
+    rows = [
+        {"pid": 0, "name": "System Idle Process", "cpu_percent": 972.0},
+        {"pid": 15, "name": "helper.exe", "cpu_percent": 20.0},
+    ]
+    monkeypatch.setattr(
+        "wgo.system.processes.psutil.process_iter",
+        lambda attrs: [SimpleNamespace(info=row) for row in rows],
+    )
+    assert [p.pid for p in top_consumers(1)] == [15]
 
 
 def test_sampler_uses_the_crash_safe_nvml_entry_point() -> None:

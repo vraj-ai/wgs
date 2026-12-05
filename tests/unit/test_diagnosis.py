@@ -389,6 +389,23 @@ def test_current_bdprochot_survives_and_counts_once(
     assert "93.0°C" in thermal[0]
 
 
+def test_only_other_busy_processes_are_reported_as_background_hogs() -> None:
+    profile = GameProfile(name="Fortnite", exe_path=r"C:\Games\FortniteClient.exe")
+    state = _system_state(top_consumers=[
+        _system_state(pid=0, name="System Idle Process", cpu_percent=900),
+        _system_state(pid=123, name="FORTNITECLIENT.EXE", cpu_percent=280),
+        _system_state(pid=42, name="<unknown>", cpu_percent=110),
+        _system_state(pid=555, name="MsMpEng.exe", cpu_percent=65),
+    ])
+    findings = diagnose(profile, state, _gpu(), _sensors(), game_pid=42)
+    hogs = [f for f in findings if f.kind == BottleneckKind.BACKGROUND_HOG]
+    assert len(hogs) == 1
+    assert "MsMpEng.exe" in hogs[0].explanation
+    advice = " ".join(hogs[0].recommended_changes).casefold()
+    assert "task manager" in advice
+    assert all(action not in advice for action in ["close", "priority", "startup", "disable"])
+
+
 def test_symptom_enum_exposes_the_four_documented_symptoms() -> None:
     """Slice 16 drives the CLI picker off these — the values are the CLI spellings."""
     from wgo.diagnosis.engine import Symptom
@@ -436,6 +453,33 @@ def test_wrong_gpu_recommends_the_safe_fix_gpu_preference_change() -> None:
     recommendations = " ".join(wrong.recommended_changes).lower()
     assert "gpu preference" in recommendations
     assert "high-performance" in recommendations
+
+
+def test_apply_recommendations_preserve_the_exact_powershell_game_argument() -> None:
+    profile = _profile("-King's Quest")
+    findings = diagnose(
+        profile, _system_state(power_plan_name="Balanced"), _gpu(), _sensors(),
+        live_sample=_sample(), process_gpu="igpu",
+    )
+    commands = [
+        suggestion for finding in findings for suggestion in finding.recommended_changes
+        if "wgo apply" in suggestion
+    ]
+    assert len(commands) == 3
+    assert all("wgo apply -- '-King''s Quest'" in suggestion for suggestion in commands)
+
+
+def test_quoted_game_title_preserves_native_windows_argv() -> None:
+    from subprocess import list2cmdline
+
+    from wgo.cli_text import game_command
+
+    name = 'Quest "Reborn"'
+    command = game_command("apply", name)
+    prefix = "Start-Process wgo -NoNewWindow -Wait -ArgumentList "
+    assert command.startswith(prefix)
+    arguments = command.removeprefix(prefix).strip("'")
+    assert arguments == list2cmdline(["apply", "--", name])
 
 
 def test_wrong_gpu_not_flagged_when_process_runs_on_dgpu() -> None:
@@ -489,6 +533,7 @@ def test_vsync_flagged_for_uncapped_game_under_wasted_power() -> None:
     )
     vsync = [f for f in findings if f.kind == BottleneckKind.VSYNC]
     assert len(vsync) == 1
+    assert "check your in-game fps" in vsync[0].explanation.lower()
     recommendations = " ".join(vsync[0].recommended_changes).lower()
     assert "rtss" in recommendations
     assert "refresh" in recommendations

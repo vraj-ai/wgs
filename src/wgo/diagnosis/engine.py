@@ -25,7 +25,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from enum import Enum
+from pathlib import PureWindowsPath
 from typing import TYPE_CHECKING
+
+from wgo.cli_text import game_command
 
 if TYPE_CHECKING:
     from types import SimpleNamespace
@@ -135,7 +138,7 @@ def _effective_top_thread_pct(
     observable. Falls back to the caller's value when psutil was down (the
     sample carries the `-1.0` sentinel then).
     """
-    if live_sample is not None and live_sample.psutil_available:
+    if live_sample is not None and live_sample.logical_cpu_available:
         return live_sample.peak_cpu_thread_pct
     return top_thread_pct
 
@@ -181,6 +184,7 @@ def diagnose(
     live_sample: LiveSample | None = None,
     symptom: Symptom | None = None,
     process_gpu: str = "unknown",
+    game_pid: int | None = None,
 ) -> list[Bottleneck]:
     """Identify bottlenecks explaining low GPU usage for the given game.
 
@@ -207,6 +211,7 @@ def diagnose(
         Findings, most relevant to `symptom` first.
     """
     findings: list[Bottleneck] = []
+    apply_command = game_command("apply", profile.name)
 
     sampled_gpu = live_sample is not None and live_sample.nvml_available
     gpu_observed = gpu.available or sampled_gpu
@@ -246,7 +251,7 @@ def diagnose(
                     (
                         "set the Windows per-app GPU preference for "
                         f"{profile.exe_path} to High-Performance "
-                        f"(run `wgo apply {profile.name.lower()}`)"
+                        f"(run `{apply_command}`)"
                     ),
                     "restart the game — the preference applies at process start",
                     (
@@ -263,7 +268,7 @@ def diagnose(
     prochot = _thermal_observation(
         "PROCHOT",
         sensors.available and sensors.prochot,
-        thermal_sample is not None and thermal_sample.any_prochot,
+        thermal_sample is not None and thermal_sample.any_prochot is True,
         sensors.cpu_temp_c,
         "CPU",
     )
@@ -286,7 +291,7 @@ def diagnose(
     bdprochot = _thermal_observation(
         "BDPROCHOT",
         sensors.available and sensors.bdprochot,
-        thermal_sample is not None and thermal_sample.any_bdprochot,
+        thermal_sample is not None and thermal_sample.any_bdprochot is True,
         sensors.vrm_temp_c,
         "VRM",
     )
@@ -336,29 +341,22 @@ def diagnose(
                     "load to save power. This is the default but reduces game fps."
                 ),
                 recommended_changes=[
-                    f"run `wgo apply {profile.name.lower()}` to switch to Ultimate Performance",
+                    f"run `{apply_command}` to review available performance power plans",
                 ],
             )
         )
 
-    # A VSYNC / missing-cap claim needs the live utilization signature, so it
-    # is only made when a sample actually observed the GPU. An uncapped game
-    # pegging the GPU is rendering frames past the monitor's refresh rate:
-    # they cost full power and heat and are never displayed.
     gpu_util = _effective_gpu_util(gpu, live_sample)
     if sampled_gpu and profile.frame_cap is None and gpu_util >= GPU_PEGGED_PCT:
         wasted_power = symptom is Symptom.WASTED_POWER
         explanation = (
-            f"{profile.name} has no frame cap configured and the GPU averaged "
-            f"{gpu_util:.0f}% over the sample — it is rendering as many frames "
-            "as it can, including frames past your monitor's refresh rate that "
-            "are never displayed."
+            f"{profile.name} has no frame cap in its wgo profile and GPU utilization "
+            f"averaged {gpu_util:.0f}% over the sample. Check your in-game FPS "
+            "against your display's refresh rate before choosing a cap."
         )
         if wasted_power:
             explanation += (
-                " Those extra frames are exactly the wasted power and heat you "
-                "are seeing: the GPU draws full board power to discard them, "
-                "which also raises CPU temperatures and can trigger throttling."
+                " If FPS exceeds the refresh rate, a cap can reduce wasted power and heat."
             )
         findings.append(
             Bottleneck(
@@ -368,7 +366,7 @@ def diagnose(
                 recommended_changes=[
                     (
                         "set an RTSS frame cap at your monitor's refresh rate "
-                        f"(run `wgo apply {profile.name.lower()}`)"
+                        f"(run `{apply_command}`)"
                     ),
                     (
                         "or enable VSync / NVIDIA Max Frame Rate for the game "
@@ -386,9 +384,9 @@ def diagnose(
                 kind=BottleneckKind.CPU,
                 severity="warning",
                 explanation=(
-                    f"CPU thread at {effective_thread_pct:.0f}% while GPU is only at "
-                    f"{gpu_util:.0f}% — the CPU can't feed the GPU "
-                    "fast enough (CPU bottleneck). The GPU is starved."
+                    f"The busiest logical CPU reached {effective_thread_pct:.0f}% "
+                    f"while GPU utilization was {gpu_util:.0f}%. A busy CPU thread "
+                    "could be limiting frame rate."
                 ),
                 recommended_changes=[
                     "close background applications (see background-hog findings)",
@@ -399,24 +397,26 @@ def diagnose(
             )
         )
 
+    game_exe = PureWindowsPath(profile.exe_path).name.casefold()
     top_consumers = getattr(system_state, "top_consumers", []) or []
     for proc in top_consumers:
+        pid = getattr(proc, "pid", None)
         cpu_pct = getattr(proc, "cpu_percent", 0.0)
         name = getattr(proc, "name", "<unknown>")
+        if pid == 0 or (game_pid is not None and pid == game_pid) or name.casefold() == game_exe:
+            continue
         if cpu_pct > 20.0:
             findings.append(
                 Bottleneck(
                     kind=BottleneckKind.BACKGROUND_HOG,
                     severity="warning",
                     explanation=(
-                        f"{name} is using {cpu_pct:.1f}% CPU in the background — "
-                        "stealing CPU cycles from the game. This is a common "
-                        "cause of stuttering and reduced GPU utilization."
+                        f"{name} used {cpu_pct:.1f}% process CPU (100% is one "
+                        "logical CPU). Competing workloads can contribute to stutter."
                     ),
                     recommended_changes=[
-                        f"close {name}",
-                        f"set {name}'s priority to Below Normal in Task Manager",
-                        f"set {name} to not start with Windows (check Startup tab)",
+                        f"check {name} in Task Manager and repeat the diagnosis "
+                        "after its workload finishes",
                     ],
                 )
             )

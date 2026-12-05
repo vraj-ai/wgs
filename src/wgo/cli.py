@@ -58,8 +58,12 @@ def build_parser() -> argparse.ArgumentParser:
         "name", help="Friendly name of the game to delete"
     )
     sub.add_parser("detect", help="Detect which registered game is currently running")
-    sub.add_parser("apply", help="Apply optimizations for a game").add_argument(
-        "name", help="Friendly name of the game to optimize"
+    apply_parser = sub.add_parser("apply", help="Diagnose a game and apply safe fixes")
+    apply_parser.add_argument("name", help="Friendly name of the game to optimize")
+    apply_parser.add_argument("--dry-run", action="store_true", help="Preview fixes without UAC")
+    apply_parser.add_argument(
+        "--symptom", choices=[s.value for s in _symptom_choices()], default="fps-low",
+        help="Symptom for the fresh diagnosis (default: fps-low)",
     )
     sub.add_parser("revert", help="Revert the last `wgo apply`")
     diagnose_parser = sub.add_parser(
@@ -133,15 +137,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 0
 
     if args.cmd == "apply":
+        from wgo.diagnosis.engine import Symptom as _Symptom
         from wgo.optimization.apply import apply_optimizations  # noqa: PLC0415
 
-        apply_result = apply_optimizations(args.name, confirm=True)
+        apply_result = apply_optimizations(
+            args.name, dry_run=args.dry_run, symptom=_Symptom(args.symptom)
+        )
+        if apply_result.message != "ok":
+            print(apply_result.message, file=sys.stdout if apply_result.success else sys.stderr)
         return 0 if apply_result.success else 1
 
     if args.cmd == "revert":
         from wgo.optimization.revert import revert_last_apply  # noqa: PLC0415
 
         revert_result = revert_last_apply()
+        if not revert_result.success:
+            print(revert_result.message, file=sys.stderr)
         return 0 if revert_result.success else 1
 
     if args.cmd == "diagnose":
