@@ -370,7 +370,8 @@ def test_each_sampled_thermal_flag_survives_a_failed_final_hwinfo_read() -> None
 
 @pytest.mark.parametrize("hwinfo_available, sampled_prochot", [(False, True), (True, False)])
 def test_current_bdprochot_survives_and_counts_once(
-    hwinfo_available: bool, sampled_prochot: bool,
+    hwinfo_available: bool,
+    sampled_prochot: bool,
 ) -> None:
     findings = diagnose(
         _profile(),
@@ -391,12 +392,14 @@ def test_current_bdprochot_survives_and_counts_once(
 
 def test_only_other_busy_processes_are_reported_as_background_hogs() -> None:
     profile = GameProfile(name="Fortnite", exe_path=r"C:\Games\FortniteClient.exe")
-    state = _system_state(top_consumers=[
-        _system_state(pid=0, name="System Idle Process", cpu_percent=900),
-        _system_state(pid=123, name="FORTNITECLIENT.EXE", cpu_percent=280),
-        _system_state(pid=42, name="<unknown>", cpu_percent=110),
-        _system_state(pid=555, name="MsMpEng.exe", cpu_percent=65),
-    ])
+    state = _system_state(
+        top_consumers=[
+            _system_state(pid=0, name="System Idle Process", cpu_percent=900),
+            _system_state(pid=123, name="FORTNITECLIENT.EXE", cpu_percent=280),
+            _system_state(pid=42, name="<unknown>", cpu_percent=110),
+            _system_state(pid=555, name="MsMpEng.exe", cpu_percent=65),
+        ]
+    )
     findings = diagnose(profile, state, _gpu(), _sensors(), game_pid=42)
     hogs = [f for f in findings if f.kind == BottleneckKind.BACKGROUND_HOG]
     assert len(hogs) == 1
@@ -458,11 +461,17 @@ def test_wrong_gpu_recommends_the_safe_fix_gpu_preference_change() -> None:
 def test_apply_recommendations_preserve_the_exact_powershell_game_argument() -> None:
     profile = _profile("-King's Quest")
     findings = diagnose(
-        profile, _system_state(power_plan_name="Balanced"), _gpu(), _sensors(),
-        live_sample=_sample(), process_gpu="igpu",
+        profile,
+        _system_state(power_plan_name="Balanced"),
+        _gpu(),
+        _sensors(),
+        live_sample=_sample(),
+        process_gpu="igpu",
     )
     commands = [
-        suggestion for finding in findings for suggestion in finding.recommended_changes
+        suggestion
+        for finding in findings
+        for suggestion in finding.recommended_changes
         if "wgo apply" in suggestion
     ]
     assert len(commands) == 3

@@ -49,13 +49,13 @@ def test_get_process_gpu_returns_dgpu_when_nvidia_dll_loaded(
     ],
 )
 def test_gpu_assignment_requires_unambiguous_driver_evidence(
-    monkeypatch: pytest.MonkeyPatch, driver_names: list[str], expected: str,
+    monkeypatch: pytest.MonkeyPatch,
+    driver_names: list[str],
+    expected: str,
 ) -> None:
     from wgo.gpu import assignment
 
-    monkeypatch.setattr(
-        "psutil.Process", lambda pid: _fake_proc_with_maps(driver_names)
-    )
+    monkeypatch.setattr("psutil.Process", lambda pid: _fake_proc_with_maps(driver_names))
     assert assignment.get_process_gpu(1234) == expected
 
 
@@ -111,9 +111,7 @@ def test_get_process_gpu_empty_maps_returns_unknown(
 ) -> None:
     from wgo.gpu import assignment
 
-    monkeypatch.setattr(
-        "psutil.Process", lambda pid: _fake_proc_with_maps([])
-    )
+    monkeypatch.setattr("psutil.Process", lambda pid: _fake_proc_with_maps([]))
     result = assignment.get_process_gpu(1234)
     assert result == "unknown"
 

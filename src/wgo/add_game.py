@@ -76,9 +76,7 @@ def run_list() -> int:
     sys.stdout.write(f"{'NAME':<24} {'TARGET FPS':<12} {'MONITOR':<12} EXE\n")
     for g in games:
         fps_str = str(g.target_fps) if g.target_fps else "-"
-        sys.stdout.write(
-            f"{g.name[:24]:<24} {fps_str:<12} {g.target_monitor:<12} {g.exe_path}\n"
-        )
+        sys.stdout.write(f"{g.name[:24]:<24} {fps_str:<12} {g.target_monitor:<12} {g.exe_path}\n")
     return 0
 
 

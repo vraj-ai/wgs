@@ -213,9 +213,7 @@ def take_live_sample(
     else:
         gpu_util_min = gpu_util_avg = gpu_util_max = UNAVAILABLE
 
-    gpu_power_avg_w = (
-        sum(gpu_powers) / len(gpu_powers) if gpu_powers else UNAVAILABLE
-    )
+    gpu_power_avg_w = sum(gpu_powers) / len(gpu_powers) if gpu_powers else UNAVAILABLE
 
     ranked = sorted(peaks.values(), key=lambda p: p.cpu_percent, reverse=True)
     top_consumer = TopConsumer(ranked[0].name, ranked[0].cpu_percent) if ranked else None

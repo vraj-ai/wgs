@@ -40,10 +40,12 @@ def test_add_game_creates_profiles_file(wgo_home: Path) -> None:
 def test_list_games_returns_all(wgo_home: Path) -> None:
     from wgo.profiles import GameProfile, list_games, save_profiles
 
-    save_profiles([
-        GameProfile(name="Fortnite", exe_path="C:/games/fn.exe"),
-        GameProfile(name="Hollow Knight", exe_path="D:/steam/HK.exe"),
-    ])
+    save_profiles(
+        [
+            GameProfile(name="Fortnite", exe_path="C:/games/fn.exe"),
+            GameProfile(name="Hollow Knight", exe_path="D:/steam/HK.exe"),
+        ]
+    )
 
     games = list_games()
     assert len(games) == 2
@@ -57,7 +59,9 @@ def test_list_games_empty_when_no_file(wgo_home: Path) -> None:
     assert games == []
 
 
-def test_list_games_recovers_from_malformed_json(wgo_home: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_list_games_recovers_from_malformed_json(
+    wgo_home: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     from wgo.profiles import list_games
 
     wgo_home.mkdir(parents=True, exist_ok=True)
@@ -72,10 +76,12 @@ def test_list_games_recovers_from_malformed_json(wgo_home: Path, capsys: pytest.
 def test_delete_game_removes_entry(wgo_home: Path) -> None:
     from wgo.profiles import GameProfile, delete_game, list_games, save_profiles
 
-    save_profiles([
-        GameProfile(name="Fortnite", exe_path="C:/games/fn.exe"),
-        GameProfile(name="Hollow Knight", exe_path="D:/steam/HK.exe"),
-    ])
+    save_profiles(
+        [
+            GameProfile(name="Fortnite", exe_path="C:/games/fn.exe"),
+            GameProfile(name="Hollow Knight", exe_path="D:/steam/HK.exe"),
+        ]
+    )
 
     result = delete_game("Fortnite")
     assert result is True

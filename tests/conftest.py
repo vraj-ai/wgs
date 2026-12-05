@@ -23,6 +23,7 @@ if str(_SRC) not in sys.path:
 @pytest.fixture(autouse=True)
 def block_windows_elevation(monkeypatch: pytest.MonkeyPatch) -> None:
     if sys.platform == "win32":
+
         def unexpected_shell_execute(*args: object) -> None:
             pytest.fail(f"Unit tests must stub the Windows shell call: {args[1]!r}")
 
@@ -31,9 +32,7 @@ def block_windows_elevation(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     """Auto-skip integration / hardware-gated tests unless explicitly opted in."""
-    skip_hw = pytest.mark.skip(
-        reason="hardware/admin test — set WGO_RUN_INTEGRATION=1 to run"
-    )
+    skip_hw = pytest.mark.skip(reason="hardware/admin test — set WGO_RUN_INTEGRATION=1 to run")
     wants_integration = os.getenv("WGO_RUN_INTEGRATION", "0") == "1"
     if not wants_integration:
         for item in items:

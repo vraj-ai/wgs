@@ -31,9 +31,7 @@ RTSS_PROFILES_DIR = Path(r"C:\Program Files (x86)\RivaTuner Statistics Server\Pr
 def hwinfo_remote_sensor_reachable() -> bool:
     """Probe HWiNFO's TCP Remote Sensor. Returns True if accepting connections."""
     try:
-        with socket.create_connection(
-            (HWINFO_HOST, HWINFO_PORT), timeout=1.0
-        ):
+        with socket.create_connection((HWINFO_HOST, HWINFO_PORT), timeout=1.0):
             return True
     except OSError:
         return False
@@ -115,7 +113,6 @@ def run_setup() -> int:
         sys.stdout.write("All dependencies satisfied — ready to optimize.\n")
         return 0
     sys.stdout.write(
-        "Some dependencies are missing — see fix hints above. "
-        "Run `wgo setup` again after fixing.\n"
+        "Some dependencies are missing — see fix hints above. Run `wgo setup` again after fixing.\n"
     )
     return 1

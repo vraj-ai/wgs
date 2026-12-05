@@ -20,7 +20,9 @@ def _profile(name: str, exe: str) -> GameProfile:
 
 
 def _process(pid: int, exe: str | None) -> object:
-    return SimpleNamespace(info={"pid": pid, "name": Path(exe).name if exe else None}, exe=lambda: exe)
+    return SimpleNamespace(
+        info={"pid": pid, "name": Path(exe).name if exe else None}, exe=lambda: exe
+    )
 
 
 def test_detection_reads_executable_path_from_the_process_adapter(monkeypatch, tmp_path) -> None:

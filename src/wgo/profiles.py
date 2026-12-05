@@ -48,9 +48,7 @@ def _load_raw() -> dict[str, object]:
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError) as ex:
-        sys.stderr.write(
-            f"warning: profiles.json is malformed ({ex}); starting fresh.\n"
-        )
+        sys.stderr.write(f"warning: profiles.json is malformed ({ex}); starting fresh.\n")
         return {"version": SCHEMA_VERSION, "games": []}
     if not isinstance(data, dict) or "games" not in data:
         sys.stderr.write("warning: profiles.json schema invalid; starting fresh.\n")

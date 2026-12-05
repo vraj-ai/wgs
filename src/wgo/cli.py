@@ -36,8 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="wgo",
         description=(
-            "Windows Games Optimizer — diagnose and fix game performance "
-            "on an Alienware m15 R6."
+            "Windows Games Optimizer — diagnose and fix game performance on an Alienware m15 R6."
         ),
     )
     parser.add_argument(
@@ -62,13 +61,13 @@ def build_parser() -> argparse.ArgumentParser:
     apply_parser.add_argument("name", help="Friendly name of the game to optimize")
     apply_parser.add_argument("--dry-run", action="store_true", help="Preview fixes without UAC")
     apply_parser.add_argument(
-        "--symptom", choices=[s.value for s in _symptom_choices()], default="fps-low",
+        "--symptom",
+        choices=[s.value for s in _symptom_choices()],
+        default="fps-low",
         help="Symptom for the fresh diagnosis (default: fps-low)",
     )
     sub.add_parser("revert", help="Revert the last `wgo apply`")
-    diagnose_parser = sub.add_parser(
-        "diagnose", help="Diagnose bottlenecks for a game"
-    )
+    diagnose_parser = sub.add_parser("diagnose", help="Diagnose bottlenecks for a game")
     diagnose_parser.add_argument("name", help="Friendly name of the game to diagnose")
     diagnose_parser.add_argument(
         "--symptom",
@@ -127,8 +126,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 0
         if result.match_count == 1 and result.profile and result.pid:
             sys.stdout.write(
-                f"Detected: {result.profile.name} "
-                f"({result.profile.exe_path}, PID {result.pid})\n"
+                f"Detected: {result.profile.name} ({result.profile.exe_path}, PID {result.pid})\n"
             )
             return 0
         sys.stdout.write("Multiple registered games running — pick one:\n")

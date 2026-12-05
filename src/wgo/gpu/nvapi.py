@@ -186,8 +186,7 @@ class DrsSettingState:
             return self.message or "the prior DRS state is unavailable"
         if self.status == "explicit" and not _supports_round_trip(self.value):
             return (
-                f"the existing explicit DRS value {self.value!r} cannot be restored "
-                "by this adapter"
+                f"the existing explicit DRS value {self.value!r} cannot be restored by this adapter"
             )
         if self.status not in {"explicit", "inherited", "absent"}:
             return f"the prior DRS state {self.status!r} is not understood"

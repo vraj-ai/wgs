@@ -127,9 +127,7 @@ def _effective_gpu_util(gpu: GpuState, live_sample: LiveSample | None) -> float:
     return gpu.utilization_pct
 
 
-def _effective_top_thread_pct(
-    top_thread_pct: float, live_sample: LiveSample | None
-) -> float:
+def _effective_top_thread_pct(top_thread_pct: float, live_sample: LiveSample | None) -> float:
     """Busiest CPU thread: the sampled peak when we have one.
 
     `psutil.cpu_percent` returns 0.0 on its first call for a process, so a
@@ -158,9 +156,7 @@ def _thermal_observation(
     return None
 
 
-def _rank_by_symptom(
-    findings: list[Bottleneck], symptom: Symptom | None
-) -> list[Bottleneck]:
+def _rank_by_symptom(findings: list[Bottleneck], symptom: Symptom | None) -> list[Bottleneck]:
     """Sort findings so the ones explaining `symptom` come first.
 
     Stable: findings of equal relevance keep their detection order. With no
