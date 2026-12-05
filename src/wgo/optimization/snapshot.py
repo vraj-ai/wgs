@@ -88,7 +88,7 @@ def load_snapshot() -> ApplySnapshot | None:
     except (json.JSONDecodeError, OSError) as ex:
         sys.stderr.write(f"warning: snapshot file malformed ({ex}); ignoring.\n")
         return None
-    if not isinstance(data, dict) or "changes" not in data:
+    if not isinstance(data, dict) or not isinstance(data.get("changes"), list):
         return None
     return ApplySnapshot(
         timestamp=str(data.get("timestamp", "")),

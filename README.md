@@ -27,6 +27,8 @@ A live diagnosis samples for about ten seconds. With the game closed, it reports
 
 The preview explains available changes. To accept individual changes, run `wgo apply "Fortnite"`. Windows may prompt for elevation. `wgo revert` uses the before-snapshot from the last apply. Close the game before restarting it to pick up a changed GPU preference. Run `wgo` by itself for the interactive menu.
 
+NVIDIA changes require an existing per-game driver profile and a setting that WGO can restore. WGO skips factory defaults and explains skipped changes. For RTSS profiles written by older WGO versions, revert can recover only the cap fields recorded in the old snapshot.
+
 ## Verification and development
 
 ```powershell

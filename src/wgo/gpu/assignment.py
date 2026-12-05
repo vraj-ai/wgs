@@ -46,11 +46,11 @@ def get_windows_gpu_preference(exe_path: str) -> str | None:
     """Read the raw per-app preference payload, or None when absent."""
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, USER_GPU_PREFERENCES_SUBKEY) as key:
-            value, _ = winreg.QueryValueEx(key, exe_path)
+            value, value_type = winreg.QueryValueEx(key, exe_path)
     except FileNotFoundError:
         return None
-    if not isinstance(value, str):
-        raise TypeError(f"GPU preference for {exe_path} is not a string: {type(value).__name__}")
+    if value_type != winreg.REG_SZ or not isinstance(value, str):
+        raise TypeError(f"GPU preference for {exe_path} is not a REG_SZ string")
     return value
 
 

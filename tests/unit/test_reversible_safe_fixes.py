@@ -505,6 +505,7 @@ def test_nvidia_frame_cap_fallback_records_inherited_before_state(
     data = json.loads((wgo_home / "last_apply_snapshot.json").read_text(encoding="utf-8"))
     fallback = [c for c in data["changes"] if c["type"] == "drs" and c["key"] == MAX_FRAME_RATE]
     assert fallback[0]["before"]["state"] == "inherited"
+    assert all(c["type"] != "rtss_frame_cap" for c in data["changes"])
 
 
 def test_revert_deletes_drs_override_for_inherited_or_absent_before_state(
@@ -541,7 +542,7 @@ def test_revert_deletes_drs_override_for_inherited_or_absent_before_state(
     result = revert_last_apply()
 
     assert result.success
-    assert calls == [(EXE_NAME, PMM_SETTING), (EXE_NAME, MAX_FRAME_RATE)]
+    assert calls == [(EXE_NAME, MAX_FRAME_RATE), (EXE_NAME, PMM_SETTING)]
     assert len(result.restored) == 2
 
 
@@ -801,3 +802,27 @@ def test_legacy_rtss_numeric_snapshot_is_best_effort_and_preserves_current_file_
     assert result.success
     assert calls == [(EXE_NAME, 60, RTSS_PROFILES_DIR)]
     assert "exact bytes" in capsys.readouterr().err
+
+def test_locked_rtss_profile_does_not_prevent_later_restores(
+    wgo_home: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from wgo.optimization import revert
+
+    def locked(*args, **kwargs):
+        raise PermissionError("RTSS profile is locked")
+
+    plans = []
+    monkeypatch.setattr(revert, "is_elevated", lambda: True)
+    monkeypatch.setattr(revert, "delete_rtss_profile", locked)
+    monkeypatch.setattr(revert, "set_power_plan", lambda guid: plans.append(guid) or True)
+    _write_snapshot(wgo_home, [
+        {"type": "power_plan", "before": {"guid": "original"}},
+        {"type": "rtss_frame_cap", "target": EXE_NAME, "before": {"layout": "native", "exists": False}},
+    ])
+
+    result = revert.revert_last_apply()
+
+    assert plans == ["original"]
+    assert not result.success
+    assert len(result.failed) == 1
+    assert "RTSS profile is locked" in result.failed[0]

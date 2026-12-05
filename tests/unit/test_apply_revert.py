@@ -565,9 +565,9 @@ def test_interrupt_after_step_two_still_leaves_a_revertable_snapshot(
     result = revert_last_apply()
     assert result.success, result.message
     assert [c[0] for c in rev.calls] == [
-        "set_power_plan",
-        "write_drs",
         "delete_registry",
+        "write_drs",
+        "set_power_plan",
     ]
     assert "delete_rtss" not in [c[0] for c in rev.calls]
 
@@ -904,10 +904,10 @@ def test_revert_restores_all_four_types_from_previous_values(
 
     assert result.success, result.message
     assert rec.calls == [
-        ("set_power_plan", "balanced-guid"),
-        ("write_drs", EXE_NAME, PMM_SETTING, 0),
+        ("write_rtss_bytes", EXE_NAME, b"[Framerate]\nLimit=60\n", RTSS_PROFILES_DIR),
         ("write_registry", EXE_PATH, "GpuPreference=1;"),
-        ("write_rtss_bytes", EXE_NAME, b"[Framerate]" + bytes([10]) + b"Limit=60" + bytes([10]), RTSS_PROFILES_DIR),
+        ("write_drs", EXE_NAME, PMM_SETTING, 0),
+        ("set_power_plan", "balanced-guid"),
     ]
     assert len(result.restored) == 4
 
@@ -978,7 +978,7 @@ def test_revert_of_a_freshly_created_setting_removes_it(
     result = revert_last_apply()
 
     assert result.success, result.message
-    assert [c[0] for c in rec.calls] == ["delete_registry", "delete_rtss"]
+    assert [c[0] for c in rec.calls] == ["delete_rtss", "delete_registry"]
     assert ("delete_registry", EXE_PATH) in rec.calls
 
 

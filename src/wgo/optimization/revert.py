@@ -40,6 +40,8 @@ def delete_windows_gpu_preference(exe_path: str) -> bool:
             winreg.KEY_SET_VALUE,
         ) as key:
             winreg.DeleteValue(key, exe_path)
+    except FileNotFoundError:
+        return True
     except OSError:
         return False
     return True
@@ -100,6 +102,8 @@ def _restore_gpu_preference(
 ) -> str | None:
     if not target:
         return "gpu_preference change has no exe path"
+    if "value" not in before:
+        return f"GPU preference snapshot for {target} has no recorded value"
     payload = before.get("value")
     if payload is None:
         if delete_windows_gpu_preference(target):
@@ -123,14 +127,15 @@ def _restore_frame_cap(
 ) -> str | None:
     if not target:
         return "rtss change has no exe name"
+    if not isinstance(before.get("exists"), bool):
+        return f"RTSS snapshot for {target} does not record whether the profile existed"
     layout = before.get("layout")
     if layout == "native":
         if not before.get("exists"):
-            if delete_rtss_profile(target, profiles_dir=RTSS_PROFILES_DIR):
-                restored.append(f"rtss_frame_cap -> (removed) {target}")
-                sys.stdout.write(f"Reverted: removed the RTSS profile for {target}\n")
-                return None
-            return f"no RTSS profile to remove for {target}"
+            delete_rtss_profile(target, profiles_dir=RTSS_PROFILES_DIR)
+            restored.append(f"rtss_frame_cap -> (absent) {target}")
+            sys.stdout.write(f"Reverted: no RTSS profile remains for {target}\n")
+            return None
         encoded = before.get("content_base64")
         if not isinstance(encoded, str):
             return f"RTSS snapshot for {target} does not contain exact original bytes"
@@ -149,11 +154,10 @@ def _restore_frame_cap(
         return f"RTSS snapshot for {target} has unknown layout {layout!r}"
 
     if not before.get("exists"):
-        if delete_legacy_rtss_profile(target, profiles_dir=RTSS_PROFILES_DIR):
-            restored.append(f"rtss_frame_cap -> (removed legacy) {target}")
-            sys.stdout.write(f"Reverted: removed the legacy RTSS profile for {target}\n")
-            return None
-        return f"no legacy RTSS profile to remove for {target}"
+        delete_legacy_rtss_profile(target, profiles_dir=RTSS_PROFILES_DIR)
+        restored.append(f"rtss_frame_cap -> (absent legacy) {target}")
+        sys.stdout.write(f"Reverted: no legacy RTSS profile remains for {target}\n")
+        return None
     raw_limit = before.get("framerate_limit", 0)
     if not isinstance(raw_limit, int) or isinstance(raw_limit, bool):
         raw_limit = 0
@@ -181,8 +185,8 @@ def revert_last_apply() -> RevertResult:
 
     restored: list[str] = []
     failed: list[str] = []
-    attempted = 0
-    for change in snapshot.changes:
+    attempted = len(snapshot.changes)
+    for change in reversed(snapshot.changes):
         if not isinstance(change, dict):
             failed.append("snapshot entry is not an object")
             continue
@@ -194,17 +198,19 @@ def revert_last_apply() -> RevertResult:
         target = str(raw_target) if isinstance(raw_target, str) else None
         key = str(change.get("key", ""))
         kind = change.get("type")
-        attempted += 1
-        if kind == "power_plan":
-            error = _restore_power_plan(before, restored)
-        elif kind == "drs":
-            error = _restore_drs(key, target, before, restored)
-        elif kind == "gpu_preference":
-            error = _restore_gpu_preference(target, before, restored)
-        elif kind == "rtss_frame_cap":
-            error = _restore_frame_cap(target, before, restored)
-        else:
-            error = f"unknown change type {kind!r}"
+        try:
+            if kind == "power_plan":
+                error = _restore_power_plan(before, restored)
+            elif kind == "drs":
+                error = _restore_drs(key, target, before, restored)
+            elif kind == "gpu_preference":
+                error = _restore_gpu_preference(target, before, restored)
+            elif kind == "rtss_frame_cap":
+                error = _restore_frame_cap(target, before, restored)
+            else:
+                error = f"unknown change type {kind!r}"
+        except (OSError, ValueError) as exc:
+            error = f"could not restore {kind} for {target or key}: {exc}"
         if error is not None:
             failed.append(error)
             sys.stderr.write(f"warning: {error}\n")

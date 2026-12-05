@@ -270,20 +270,11 @@ def test_base_profile_sentinel_is_readable_but_never_writable() -> None:
     """
     import wgo.gpu.nvapi as nvapi
 
-    session = object()
-
-    # Read path (create=False) may still resolve the sentinel.
     class _ReadSession:
         BaseProfile = "BASE"
 
-    assert (
-        nvapi._resolve_profile(_ReadSession(), nvapi._BASE_PROFILE_SENTINEL, create=False)
-        == "BASE"
-    )
-
-    # Write path (create=True) must refuse it rather than return BaseProfile.
-    with pytest.raises(ValueError, match="Base Profile"):
-        nvapi._resolve_profile(session, nvapi._BASE_PROFILE_SENTINEL, create=True)
+    assert nvapi._resolve_profile(_ReadSession(), nvapi._BASE_PROFILE_SENTINEL) == "BASE"
+    assert not nvapi.delete_drs_setting(nvapi._BASE_PROFILE_SENTINEL, "0x1057EB71").success
 
 
 def test_write_drs_setting_refuses_the_base_profile_sentinel(

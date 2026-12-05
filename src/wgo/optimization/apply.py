@@ -583,6 +583,8 @@ def _apply_frame_cap(
     try:
         write_rtss_profile(exe_name=exe_name, fps_limit=fps, profiles_dir=RTSS_PROFILES_DIR)
     except (OSError, ValueError) as exc:
+        changes.pop()
+        persist_snapshot()
         sys.stderr.write(
             f"warning: RTSS profile write failed ({exc}) — falling back to NVIDIA Max Frame Rate.\n"
         )

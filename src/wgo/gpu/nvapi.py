@@ -69,22 +69,10 @@ def _drs_session() -> Iterator[object]:
         session.Dispose()
 
 
-def _resolve_profile(session: object, exe: str, *, create: bool) -> object | None:
+def _resolve_profile(session: object, exe: str) -> object | None:
     if exe == _BASE_PROFILE_SENTINEL:
-        if create:
-            raise ValueError(_BASE_PROFILE_WRITE_REFUSAL)
         return session.BaseProfile  # type: ignore[attr-defined]
-    profile = session.FindApplicationProfile(exe)  # type: ignore[attr-defined]
-    if profile is not None:
-        return profile
-    if not create:
-        return None
-
-    from NvAPIWrapper.DRS import DriverSettingsProfile, ProfileApplication
-
-    profile = DriverSettingsProfile.CreateProfile(session, f"wgo - {exe}")
-    ProfileApplication.CreateApplication(profile, exe)
-    return profile
+    return session.FindApplicationProfile(exe)  # type: ignore[attr-defined]
 
 
 @dataclass(frozen=True)
@@ -98,7 +86,7 @@ class _BridgeSetting:
 def _bridge_read_drs(exe: str, setting_id: str) -> _BridgeSetting | None:
     sid = _parse_setting_id(setting_id)
     with _drs_session() as session:
-        profile = _resolve_profile(session, exe, create=False)
+        profile = _resolve_profile(session, exe)
         if profile is None:
             return _BridgeSetting(None, "NoProfile", None)
         setting = profile.GetSetting(sid)  # type: ignore[attr-defined]
@@ -117,7 +105,7 @@ def _bridge_write_drs(exe: str, setting_id: str, value: object) -> bool:
         raise ValueError(_BASE_PROFILE_WRITE_REFUSAL)
     sid = _parse_setting_id(setting_id)
     with _drs_session() as session:
-        profile = _resolve_profile(session, exe, create=False)
+        profile = _resolve_profile(session, exe)
         if profile is None:
             return False
         from System import UInt32
@@ -138,7 +126,7 @@ def _bridge_delete_drs(exe: str, setting_id: str) -> bool:
         raise ValueError(_BASE_PROFILE_WRITE_REFUSAL)
     sid = _parse_setting_id(setting_id)
     with _drs_session() as session:
-        profile = _resolve_profile(session, exe, create=False)
+        profile = _resolve_profile(session, exe)
         if profile is None:
             return True
         setting = profile.GetSetting(sid)  # type: ignore[attr-defined]
@@ -192,6 +180,8 @@ class DrsSettingState:
         return None
 
     def reversibility_error(self) -> str:
+        if self.status == "predefined":
+            return "this is a driver-supplied default and its override cannot be restored exactly"
         if self.status == "unavailable":
             return self.message or "the prior DRS state is unavailable"
         if self.status == "explicit" and not _supports_round_trip(self.value):
