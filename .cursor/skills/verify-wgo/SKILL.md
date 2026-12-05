@@ -14,7 +14,7 @@ description: Drive the installed `wgo` Windows Games Optimizer CLI the way a use
 - `apply --dry-run` and `revert` run through `scripts/guarded_wgo.py` instead. It calls the same `wgo.cli.main` after replacing every mutating adapter (`set_*`, `write_*`, `save_*`, `delete_*`, `restore_*`, `relaunch_*`, `ensure_*` in the elevation, power, nvapi, assignment, rtss, snapshot, apply and revert modules), `shell32.ShellExecuteW` (the UAC path) and the `winreg` create/set/delete calls with a tripwire. The tripwire exits 97 before anything is written.
 - The script and the guard both refuse an elevated shell.
 - `USERPROFILE` is set to `%TEMP%\wgo-verify-<run>\home`, so `~/.wgo` is a fresh, empty, per-run directory. Runs don't share state.
-- Side-effect checks are deliberately narrow. They compare the active power-scheme GUID, the synthetic game's HKCU GPU preference value, the existence of its `.rtss` file, and whether the real `~\.wgo` changed (compared in memory only). Nothing else from the registry or the user profile goes into the evidence.
+- Side-effect checks are deliberately narrow. They compare the active power-scheme GUID, the synthetic game's HKCU GPU preference value, the existence of its RTSS `.exe.cfg` file, and whether the real `~\.wgo` changed (compared in memory only). Nothing else from the registry or the user profile goes into the evidence.
 
 ## Launch
 
@@ -43,7 +43,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .cursor\skills\verify-wgo\sc
 | `-KeepProfile` | Keeps the temp home for inspection. Delete it yourself afterwards. |
 | `-TimeoutSeconds N` | Kills a stuck child process by its own PID. Default 120. |
 
-The journey order: doctor, then CLI surface and menu, then `setup` on an empty profile, then `profile`, then seed the synthetic game, then `list`/`detect`, then diagnose (by flag, by picker, unknown game), then guarded `revert` with no snapshot, then guarded `apply --dry-run`, then the optional LIVE-GAME and HARDWARE steps, then the isolation check and cleanup. The recipes are in `features/`.
+The journey order: doctor, then CLI surface and menu, then `setup` on an empty profile, then `profile`, then seed the synthetic game, then `list`/`detect`, then static diagnosis and a LIVE-PROCESS diagnosis of a running fixture, then guarded `revert` with no snapshot, then guarded `apply --dry-run`, then the optional LIVE-GAME and HARDWARE steps, then the isolation check and cleanup. The recipes are in `features/`.
 
 The synthetic game `WGO Verify Synthetic` is written straight into the temp `profiles.json` (power plan High Performance, frame cap 60, an empty exe that never runs). The script doesn't use `add-game` because it needs a GUI file picker. A diagnosis of the synthetic game is labelled **SYNTHETIC-STATIC**. The diagnostics themselves are real (power plan, battery, processes, NVML, HWiNFO probe), but no game was running, so it never counts as a LIVE-GAME result.
 
