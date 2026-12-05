@@ -651,6 +651,50 @@ def test_rtss_write_failure_falls_back_to_nvidia_max_frame_rate(
     )
 
 
+@pytest.mark.parametrize("apply_gpu_preference", [False, True])
+def test_failed_frame_cap_preserves_the_last_revertible_change(
+    wgo_home: Path, monkeypatch: pytest.MonkeyPatch, apply_gpu_preference: bool
+) -> None:
+    from wgo.gpu.nvapi import DrsSettingState
+    from wgo.optimization.apply import apply_optimizations
+    from wgo.optimization.revert import revert_last_apply
+
+    snapshot_path = wgo_home / "last_apply_snapshot.json"
+    monkeypatch.setattr("wgo.optimization.apply.get_game", _fake_profile)
+    _wire_apply(monkeypatch, snapshot_path)
+    assert apply_optimizations("First game", confirm=False).success
+    original = snapshot_path.read_bytes()
+
+    profile = _full_profile("Second game", power_plan=None, nvidia_settings={})
+    monkeypatch.setattr("wgo.optimization.apply.get_game", lambda name: profile)
+    before = "GpuPreference=1;OtherSetting=7;"
+    rec = _wire_apply(
+        monkeypatch, snapshot_path, registry_before=before, rtss_error=PermissionError()
+    )
+    monkeypatch.setattr(
+        "wgo.optimization.apply.read_drs_setting",
+        lambda *_args: DrsSettingState(status="unavailable"),
+    )
+    findings = [_wrong_gpu_finding()] if apply_gpu_preference else []
+    result = apply_optimizations(profile.name, confirm=False, findings=findings)
+
+    assert result.success == apply_gpu_preference
+    assert "frame_cap (nvidia fallback unsafe)" in result.skipped
+    if apply_gpu_preference:
+        assert rec.mutation_kinds == ["write_registry", "write_rtss"]
+        assert result.snapshot_path == str(snapshot_path)
+        expected_revert = [("write_registry", EXE_PATH, before)]
+    else:
+        assert rec.mutation_kinds == ["write_rtss"]
+        assert snapshot_path.read_bytes() == original
+        assert result.snapshot_path is None
+        expected_revert = [("set_power_plan", "381b4222-f694-41f0-9685-ff5bb260df2e")]
+
+    rev = _wire_revert(monkeypatch)
+    assert revert_last_apply().success
+    assert rev.mutations == expected_revert
+
+
 def test_nvapi_missing_skips_drs_with_a_warning_and_keeps_going(
     wgo_home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

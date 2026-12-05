@@ -62,11 +62,27 @@ def save_snapshot(game: str, changes: Sequence[SettingChange]) -> str:
         game=game,
         changes=[asdict(c) for c in changes],
     )
-    path = config.SNAPSHOT_PATH
     payload = json.dumps(asdict(snap), indent=2, ensure_ascii=False) + "\n"
+    replace_snapshot(payload.encode("utf-8"))
+    return str(config.SNAPSHOT_PATH)
+
+
+def read_snapshot_bytes() -> bytes | None:
+    try:
+        return config.SNAPSHOT_PATH.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def replace_snapshot(payload: bytes | None) -> None:
+    """Atomically install snapshot bytes, or remove the provisional snapshot."""
+    path = config.SNAPSHOT_PATH
+    if payload is None:
+        path.unlink(missing_ok=True)
+        return
     fd, temporary = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        with os.fdopen(fd, "wb") as handle:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
@@ -75,7 +91,6 @@ def save_snapshot(game: str, changes: Sequence[SettingChange]) -> str:
         with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary)
         raise
-    return str(path)
 
 
 def load_snapshot() -> ApplySnapshot | None:

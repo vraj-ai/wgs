@@ -8,9 +8,10 @@ to iterate the **safe-fix set** of ADR 0006, always in this order:
 3. Windows per-app GPU preference  (`wgo.gpu.assignment`)
 4. RTSS frame cap                  (`wgo.framecap.rtss`)
 
-Every planned step reads its before-value first, and the whole set is persisted
-to the snapshot **before the first mutating call** (INV-SEC-3) — so an apply
-interrupted part way through the batch still leaves a fully revertable record.
+Each accepted step saves its before-value before calling its mutating adapter
+(INV-SEC-3), so an interrupted apply leaves a rollback record. If every
+attempted change is known to have left settings untouched, the previous
+snapshot is restored.
 
 Blast radius (INV-SEC-4) is exactly those four targets: the active power plan,
 the DRS profile for the game's own exe, the game's value under
@@ -49,7 +50,12 @@ from wgo.framecap.rtss import (
 )
 from wgo.gpu.assignment import get_windows_gpu_preference, set_windows_gpu_preference
 from wgo.gpu.nvapi import read_drs_setting, write_drs_setting
-from wgo.optimization.snapshot import SettingChange, save_snapshot
+from wgo.optimization.snapshot import (
+    SettingChange,
+    read_snapshot_bytes,
+    replace_snapshot,
+    save_snapshot,
+)
 from wgo.profiles import get_game
 from wgo.system.power import PowerPlan, get_power_plan, list_power_plans, set_power_plan
 
@@ -479,14 +485,16 @@ def apply_optimizations(
     # directions.
     changes: list[SettingChange] = []
     snapshot_path: str | None = None
+    previous_snapshot: bytes | None = None
 
     def _persist_snapshot() -> None:
-        """INV-SEC-3: called immediately before every mutating adapter call."""
+        """Keep before-values on disk for all writes that may have taken effect."""
         nonlocal snapshot_path
-        first = snapshot_path is None
-        snapshot_path = save_snapshot(game_name, changes)
-        if first:
-            sys.stdout.write(f"\nBefore-snapshot saved: {snapshot_path}\n")
+        if changes:
+            snapshot_path = save_snapshot(game_name, changes)
+        else:
+            replace_snapshot(previous_snapshot)
+            snapshot_path = None
 
     applied: list[str] = []
     skipped: list[str] = []
@@ -502,7 +510,9 @@ def apply_optimizations(
                 skipped.append(f"{fix.type} (declined)")
                 continue
 
-        # Nothing below this line runs before this step's before-value is on disk.
+        first_change = not changes
+        if first_change:
+            previous_snapshot = read_snapshot_bytes()
         changes.append(
             SettingChange(
                 type=fix.type,
@@ -513,6 +523,8 @@ def apply_optimizations(
             )
         )
         _persist_snapshot()
+        if first_change:
+            sys.stdout.write(f"\nBefore-snapshot saved: {snapshot_path}\n")
 
         if fix.type == "power_plan":
             _apply_power_plan(fix, applied, skipped)

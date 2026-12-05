@@ -476,6 +476,8 @@ def test_nvidia_frame_cap_fallback_is_skipped_when_prior_state_cannot_be_proven(
     err = capsys.readouterr().err
     assert "NVIDIA" in err
     assert "cannot prove" in err
+    assert result.snapshot_path is None
+    assert not (wgo_home / "last_apply_snapshot.json").exists()
 
 
 def test_nvidia_frame_cap_fallback_records_inherited_before_state(
