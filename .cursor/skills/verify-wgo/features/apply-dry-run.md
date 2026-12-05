@@ -17,7 +17,7 @@
 
 Preconditions:
 
-- `cli-help-apply` reports `--dry-run` present. Otherwise `apply-dry-run` is SKIP.
+- `cli-help-apply` must report `--dry-run` present. A missing option fails verification.
 - The shell is not elevated, and the doctor's tripwire self-test passed.
 - `WGO Verify Synthetic` is seeded with power plan High Performance and frame cap 60, so the plan is not empty.
 

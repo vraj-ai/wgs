@@ -157,7 +157,7 @@ try {
         ,@("adapters fenced", ((Has $guards.Out "wgo.system.power.set_power_plan") -and (Has $guards.Out "wgo.gpu.nvapi.write_drs_setting") -and (Has $guards.Out "wgo.optimization.snapshot.save_snapshot")))
         ,@("selftest blocked elevation (exit 97)", (($self.Code -eq 97) -and (Has $self.Err "WGO-VERIFY TRIPWIRE")))
     )
-    if ($DoctorOnly) { return }
+    if ($DoctorOnly -or @($Results | Where-Object { $_.status -eq "FAIL" }).Count -gt 0) { return }
 
     $r = Invoke-Wgo "cli-version" @("--version")
     Test-All "cli-version" "CLI" @(@("exit 0", ($r.Code -eq 0)), @("wgo $($probe[1])", (Has $r.Out "wgo $($probe[1])")))
@@ -264,7 +264,7 @@ try {
     Test-All "revert-empty" "CLI" @(@("exit 1", ($r.Code -eq 1)), @("no tripwire", (-not (Has $r.Err "TRIPWIRE"))))
 
     if (-not $hasDryRun) {
-        Add-Result "apply-dry-run" "SKIP" "DRY-RUN" "this build has no 'wgo apply <name> --dry-run'; plain apply is never run"
+        Add-Result "apply-dry-run" "FAIL" "DRY-RUN" "the installed CLI is missing the required --dry-run option"
     } else {
         $before = Get-SystemState
         $r = Invoke-Wgo "apply-dry-run" @("apply", $SyntheticName, "--dry-run") -Guarded
