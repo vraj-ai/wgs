@@ -58,7 +58,7 @@ Each issue ships a runnable `Verification-command` (pytest target + full suite +
 | PRD 0002 | `CONTEXT/prd/0002-diagnosis-first-completion.md` |
 | Issues 12–18 | `CONTEXT/issues/0002-diagnosis-first-slices.md` |
 | Glossary updates | `CONTEXT/CONTEXT.md` (Symptom, Live sample, Diagnosis report, Safe fix, Risky fix) |
-| This handoff | `.sessions/2026-06-26__diagnosis-first-planning/handoff.md` |
+| This handoff | `CONTEXT/sessions/2026-06-26__diagnosis-first-planning/handoff.md` |
 
 ## Note — unrelated config fix this session
 

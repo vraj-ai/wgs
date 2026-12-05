@@ -2,7 +2,7 @@
 
 Dispatches to subcommand handlers. When run with no arguments, shows an
 interactive numbered menu (Slice 11). Read-only commands never elevate;
-mutating commands (apply, revert, set) call `ensure_elevated()`.
+mutating commands (apply, revert) call `ensure_elevated()`.
 """
 
 from __future__ import annotations

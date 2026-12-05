@@ -46,9 +46,9 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 - **Profile (per-game)** — A saved configuration for a specific game: friendly name, install path, game executable path (for detection), target fps, target monitor, power plan, NVIDIA settings, GPU assignment, frame cap, game-config tweaks.
 - **Game executable** — The `.exe` file that is the actual game process when the game is running (not the launcher that wraps it). For Fortnite this is `FortniteClient-Win64-Shipping.exe`, not the Epic Games Launcher.
 - **Install path** — The directory on disk containing the game executable.
-- **Process path** — The full filesystem path of a running process's executable. Used for game detection: the tool enumerates running processes via psutil, gets each one's `exe` path, and compares against the install path + exe filename stored in per-game profiles.
+- **Process path** — The full filesystem path of a running process's executable. Used for game detection.
 - **Detection (hybrid)** — The algorithm that decides which game the user is currently playing: enumerate running processes, match process paths against stored profile paths. If exactly one match, use it (with a yes/no confirm). If zero or multiple matches, fall back to a manual selection menu.
-- **Add-game flow** — The interactive process of registering a new game with the tool: user provides a friendly name, picks the game's `.exe` via a native Windows file picker (tkinter), tool stores the path in a new per-game profile in `~/.wgo/profiles.json`. No elevation required.
+- **Add-game flow** — The interactive process of registering a new game with the tool: user provides a friendly name, picks the game's `.exe` in a file picker, and the tool saves a per-game profile. No elevation required.
 - **Diagnosis** — The act of identifying which bottleneck (CPU, thermal, power, VSync, wrong-GPU, background-hog) explains a **symptom** the user reports for a given game. Diagnosis is the tool's primary purpose; applying fixes is the optional follow-through. It runs against a **live sample** taken while the game is running.
 - **Symptom** — A user's plain-language complaint about a game, the entry point to a diagnosis. Four canonical symptoms: **fps-low** (fps far below the expected baseline, e.g. Fortnite dropping 100→30), **stutter** (janky frame pacing / hitching / input lag despite an acceptable average fps), **wasted-power** (uncapped fps generating heat and fan noise for no benefit, e.g. Hollow Knight at 4000 fps), **gpu-underused** (dGPU sitting at 20–70% with no obvious reason, e.g. Forza). Each symptom tailors which bottleneck checks run and how findings are ranked.
 - **Live sample** — A short window (a few seconds) during which the tool reads sensors repeatedly while the game runs, so transient symptoms (utilization dips, throttling, background spikes) are actually observed. Also resolves the cold-start `cpu_percent` reading of 0.
@@ -62,21 +62,21 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 
 ## Telemetry sources
 
-- **NVML** (NVIDIA Management Library) — NVIDIA's compute-oriented telemetry API via `nvml.dll`. Read-only: GPU utilization, temperature, power draw, VRAM, clocks, P-state. Wrapped by the `nvidia-ml-py` Python package. Cannot read or write NVIDIA Control Panel (DRS) settings.
-- **NVAPI** — NVIDIA's driver configuration API via `nvapi64.dll`. The backend behind NVIDIA Control Panel, NVIDIA App, and GeForce Experience. Reads and writes DRS (Driver Settings Registry) profiles: power management mode, VSync, Max Frame Rate, preferred GPU, texture filtering. Not directly Python-callable; bridged via pythonnet loading `NvAPIWrapper.Net.dll`.
+- **NVML** (NVIDIA Management Library) — NVIDIA's compute-oriented telemetry API via `nvml.dll`. Read-only: GPU utilization, temperature, power draw, VRAM, clocks, P-state. Cannot read or write NVIDIA Control Panel (DRS) settings.
+- **NVAPI** — NVIDIA's driver configuration API via `nvapi64.dll`. The backend behind NVIDIA Control Panel, NVIDIA App, and GeForce Experience. Reads and writes DRS (Driver Settings Registry) profiles: power management mode, VSync, Max Frame Rate, preferred GPU, texture filtering.
 - **HWiNFO TCP protocol** — HWiNFO's "Remote Sensor" binary TCP protocol on port 27007. Exposes all sensor data (CPU per-core clocks, package power, throttling flags PROCHOT/BDPROCHOT/THERMAL_STATUS_2, GPU temp/power, VRM temps) without the 12-hour trial limit of the Shared Memory feature. Enabled in HWiNFO Settings → Remote Sensor. The only free source of thermal throttling flags on this laptop.
 - **psutil** — Python library for process, battery, and CPU frequency info. Covers: AC vs battery, running processes with exe paths, top CPU/RAM consumers, basic CPU freq.
 - **Windows powercfg** — `powercfg /getactivescheme` reads the active power plan; `powercfg /setactive <GUID>` switches it. No admin required to switch the current user's scheme.
-- **Windows registry (UserGpuPreferences)** — `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` stores per-app GPU preference (Power Saving / High Performance). Readable and writable from Python via `winreg` without admin. Windows-level GPU assignment that can override NVIDIA DRS.
+- **Windows registry (UserGpuPreferences)** — `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` stores per-app GPU preference (Power Saving / High Performance). Writable without admin. Windows-level GPU assignment that can override NVIDIA DRS.
 - **Loaded-module heuristic** — Inferring GPU assignment from the graphics drivers loaded by a process. On the Laptop, NVIDIA driver modules indicate the dGPU and Intel driver modules indicate the iGPU. A mixed, empty or unreadable driver list leaves the assignment unknown.
 
 ## NVIDIA settings
 
 - **DRS profile** — A per-application profile in NVIDIA's Driver Settings Registry, keyed by executable filename. Stores settings like Power Management Mode, VSync, Max Frame Rate for that specific app. Read/written via NVAPI.
-- **Power Management Mode** — NVIDIA DRS setting (`PreferredPerformanceState`, `0x1057EB71`). Values: Prefer Maximum Performance / Optimal Power / Adaptive. Controls whether the GPU can downclock when idle.
+- **Power Management Mode** — NVIDIA DRS setting. Values: Prefer Maximum Performance / Optimal Power / Adaptive. Controls whether the GPU can downclock when idle.
 - **Preferred Graphics Processor** — Two competing systems: NVIDIA DRS Shim settings (per-app in DRS profile) AND Windows Graphics preference (registry `UserGpuPreferences`). Both must be set for reliable dGPU assignment on a hybrid laptop.
-- **Max Frame Rate (NVIDIA)** — NVIDIA DRS setting (`0x10835002`, Frame Rate Limiter V3). Per-app. Hex value is plain FPS int (e.g. `0x78` = 120). Adds ~2 frames latency; RTSS is lower-latency but NVIDIA's works as fallback and for games that block RTSS injection.
-- **VSync (NVIDIA)** — Two DRS settings: `VSyncMode` (`0xA879CF`) and `VSyncTearControl` (`0x5A375C`). On a G-SYNC/variable-refresh panel, typically set VSync off in NVCP and let VRR handle tearing.
+- **Max Frame Rate (NVIDIA)** — NVIDIA DRS setting (Frame Rate Limiter V3). Per-app. Adds ~2 frames latency; RTSS is lower-latency but NVIDIA's works as fallback and for games that block RTSS injection.
+- **VSync (NVIDIA)** — Two DRS settings, VSync mode and tear control. On a G-SYNC/variable-refresh panel, typically set VSync off in NVCP and let VRR handle tearing.
 
 ## Frame cap mechanisms
 
@@ -85,20 +85,13 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 - **In-game config (Hollow Knight)** — Unity PlayerPrefs binary blob at `%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight\Preferences`. No native frame cap key; vsync is the only engine-level throttle. Use RTSS or NVIDIA Max Frame Rate instead.
 - **In-game config (Forza Horizon 5/6)** — Binary Microsoft Connected Storage blob, not text-editable. Use RTSS or NVIDIA Max Frame Rate for the cap.
 
-## CLI structure
+## CLI and storage
 
-- **wgo command** — The entry point. Run with no arguments → interactive menu. Run with a subcommand → that command directly. Maps to `wgo.cli:main` via pyproject.toml console_scripts.
-- **Interactive menu** — Default mode when `wgo` is run without args. Numbered list of actions (profile, diagnose, apply, add-game, list, revert, exit). Each action explains WHY before doing anything risky.
-- **Read-only commands** — `wgo profile`, `wgo diagnose`, `wgo list`, `wgo status`. Never trigger UAC.
-- **Mutating commands** — `wgo apply`, `wgo revert`, `wgo set`. Trigger UAC elevation via `ShellExecuteW` with verb `runas`. The non-elevated parent process exits after relaunch; the elevated child re-reads profiles from `~/.wgo/profiles.json` (admin can read user files).
-- **Add-game flow** — Non-elevated (writes only to `~/.wgo/profiles.json`). Uses tkinter's native Windows file picker to select the game's `.exe`.
-
-## Config storage
-
-- **Profiles file** — Single JSON file at `~/.wgo/profiles.json` (resolves to `C:\Users\<user>\.wgo\profiles.json`). Human-readable, editable by hand. Contains all per-game profiles.
-- **Before-snapshot file** — `~/.wgo/last_apply_snapshot.json`. Captured before each `wgo apply`; consumed by `wgo revert`.
-- **Session logs** — `~/.wgo/logs/` directory. Per-session diagnostic output.
-- **Config dir** — `~/.wgo/`. Created on first run. User-owned, no elevation.
+- **wgo command** — The entry point. With no arguments it opens the interactive menu; with a subcommand it runs that command.
+- **Interactive menu** — Numbered actions that run the same handlers as the subcommands. Each action explains WHY before doing anything risky.
+- **Read-only commands** — Every command except `wgo apply` and `wgo revert`. They never trigger UAC.
+- **Mutating commands** — `wgo apply` and `wgo revert`. They elevate once for the whole batch; the elevated child re-reads the profiles from disk.
+- **Config dir** — `~/.wgo/`, user-owned. Holds the profiles file, the before-snapshot file and the diagnosis reports.
 
 ## Monitors and frame pacing
 

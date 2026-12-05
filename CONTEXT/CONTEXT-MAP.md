@@ -20,5 +20,5 @@ All under `CONTEXT/`:
 - All session artifacts go under `CONTEXT/`.
 - One PRD per feature, named `CONTEXT/prd/<slug>.md`.
 - One ADR per decision, numbered `CONTEXT/adr/NNNN-<slug>.md`.
-- Handoff docs named `CONTEXT/handoff/<YYYY-MM-DD>-<slug>.md`.
-- Session logs named `CONTEXT/sessions/<YYYY-MM-DD>-<slug>.md`.
+- Handoff docs named `CONTEXT/handoff/<YYYY-MM-DD>__<slug>.md`.
+- Session handoffs named `CONTEXT/sessions/<YYYY-MM-DD>__<slug>/handoff.md`.

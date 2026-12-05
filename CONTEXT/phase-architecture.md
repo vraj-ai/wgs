@@ -33,7 +33,7 @@ Lock the hard-to-reverse architectural decisions before implementation begins. D
 
 ## Sessions
 
-- [planning-and-slice-1](../.sessions/2026-06-26__planning-and-slice-1/handoff.md) — All 5 ADRs written and accepted
+- [planning-and-slice-1](sessions/2026-06-26__planning-and-slice-1/handoff.md) — All 5 ADRs written and accepted
 
 ## Open Items
 

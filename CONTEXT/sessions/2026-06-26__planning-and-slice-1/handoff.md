@@ -21,7 +21,7 @@
 - Python venv at `.venv/` (Python 3.14.5 — user has 3.14 installed system-wide; project requires >=3.11 so this is fine).
 - All 11 issues are open on GitHub and ready for an AFK agent to grab. Slice 1's issue (#1) should be closed by this work.
 - The `CONTEXT/` directory holds the glossary, ADRs, PRD, issues doc, and format guides. Nothing context-related lives at the repo root.
-- `.sessions/` directory created for session handoffs.
+- `CONTEXT/sessions/` directory created for session handoffs.
 
 ## Immediate next action
 

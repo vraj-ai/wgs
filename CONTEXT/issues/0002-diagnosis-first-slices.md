@@ -41,7 +41,7 @@ Slices 12–18 shipped on `main`. The July handoff records the former Linear ide
 Fix two confirmed bugs that make `wgo setup` report false failures and blind the diagnosis engine to the GPU.
 
 1. **`wgo/gpu/nvml.py`**: replace `nvmlInit_v2()` / `nvmlDeviceGetCount_v2()` / `nvmlDeviceGetHandleByIndex_v2()` with the bare names (`nvmlInit`, `nvmlDeviceGetCount`, `nvmlDeviceGetHandleByIndex`) — the `_v2` aliases do not exist in `nvidia-ml-py` 13.610.43. Narrow the `except Exception` so a genuine driver-missing case (`pynvml.NVMLError`, `ImportError`) returns `unavailable()` while a coding error (e.g. `AttributeError`) surfaces in dev instead of being silently swallowed.
-2. **`wgo/setup.py`**: fix `RTSS_PROFILES_DIR` — `RivaTutor` → `RivaTuner`. Fix the same typo in `.sessions/.../handoff.md` and `CONTEXT/phase-development.md`.
+2. **`wgo/setup.py`**: fix `RTSS_PROFILES_DIR` — `RivaTutor` → `RivaTuner`. Fix the same typo in `CONTEXT/sessions/.../handoff.md` and `CONTEXT/phase-development.md`.
 
 ### Acceptance criteria
 

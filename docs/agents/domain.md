@@ -38,7 +38,6 @@ CONTEXT/
 └── handoff/
 ```
 
-Do not move or duplicate these files into root-level `CONTEXT.md` or `docs/adr/`; this repository's layout is an explicit project convention.
 
 ## Vocabulary and decisions
 

@@ -41,7 +41,7 @@ Turn the user's vague request ("build a game optimizer for my laptop") into a co
 
 ## Sessions
 
-- [planning-and-slice-1](../.sessions/2026-06-26__planning-and-slice-1/handoff.md) — Grilling, PRD, 11 issues, ADRs, Slice 1 skeleton
+- [planning-and-slice-1](sessions/2026-06-26__planning-and-slice-1/handoff.md) — Grilling, PRD, 11 issues, ADRs, Slice 1 skeleton
 
 ## Open Items
 

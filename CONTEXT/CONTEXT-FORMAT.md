@@ -1,6 +1,6 @@
 # Context Format
 
-`CONTEXT.md` (at repo root) is a **glossary only**. It defines the domain language we use when talking about the tool and the system it manages.
+`CONTEXT/CONTEXT.md` is a **glossary only**. It defines the domain language we use when talking about the tool and the system it manages.
 
 ## Rules
 

@@ -62,8 +62,8 @@ Implement the 11 tracer-bullet slices defined in `CONTEXT/issues/0001-slices.md`
 
 ## Sessions
 
-- [planning-and-slice-1](../.sessions/2026-06-26__planning-and-slice-1/handoff.md) — Slice 1 skeleton complete and green
-- [slices-2-through-11](../.sessions/2026-06-26__slices-2-through-11/handoff.md) — All 10 remaining slices via TDD; 57 tests passing
+- [planning-and-slice-1](sessions/2026-06-26__planning-and-slice-1/handoff.md) — Slice 1 skeleton complete and green
+- [slices-2-through-11](sessions/2026-06-26__slices-2-through-11/handoff.md) — All 10 remaining slices via TDD; 57 tests passing
 
 ## Open Items
 
