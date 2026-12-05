@@ -83,7 +83,10 @@ def get_gpu_state() -> GpuState:
             util = pynvml.nvmlDeviceGetUtilizationRates(handle)
             temp = pynvml.nvmlDeviceGetTemperature(handle, pynvml.NVML_TEMPERATURE_GPU)
             power_mw = pynvml.nvmlDeviceGetPowerUsage(handle)
-            power_limit_mw = pynvml.nvmlDeviceGetPowerManagementLimit(handle)
+            try:
+                power_limit_w = pynvml.nvmlDeviceGetPowerManagementLimit(handle) / 1000.0
+            except pynvml.NVMLError_NotSupported:
+                power_limit_w = -1.0
             clock = pynvml.nvmlDeviceGetClockInfo(handle, pynvml.NVML_CLOCK_SM)
             mem_clock = pynvml.nvmlDeviceGetClockInfo(handle, pynvml.NVML_CLOCK_MEM)
             mem = pynvml.nvmlDeviceGetMemoryInfo(handle)
@@ -92,7 +95,7 @@ def get_gpu_state() -> GpuState:
                 utilization_pct=float(util.gpu),
                 temperature_c=float(temp),
                 power_w=power_mw / 1000.0,
-                power_limit_w=power_limit_mw / 1000.0,
+                power_limit_w=power_limit_w,
                 clock_mhz=float(clock),
                 memory_clock_mhz=float(mem_clock),
                 vram_used_mb=mem.used / (1024 * 1024),
@@ -132,11 +135,14 @@ def format_gpu_report(states: Sequence[GpuState]) -> str:
                 "  — is the NVIDIA driver installed? `wgo setup` can check.\n"
             )
             continue
+        power_limit = (
+            f" / {s.power_limit_w:.1f} W limit" if s.power_limit_w >= 0 else " (limit unavailable)"
+        )
         lines.append(
             f"GPU: {s.name}\n"
             f"  Utilization: {s.utilization_pct:.0f}%\n"
             f"  Temperature: {s.temperature_c:.0f}°C\n"
-            f"  Power: {s.power_w:.1f} W / {s.power_limit_w:.1f} W limit\n"
+            f"  Power: {s.power_w:.1f} W{power_limit}\n"
             f"  Clock: {s.clock_mhz:.0f} MHz (memory {s.memory_clock_mhz:.0f} MHz)\n"
             f"  VRAM: {s.vram_used_mb:.0f} / {s.vram_total_mb:.0f} MB\n"
             "  — utilization < 70% with high CPU usage suggests CPU bottleneck; "

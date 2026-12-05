@@ -11,6 +11,7 @@ test fails if the adapter ever calls a `_v2` name again.
 
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -22,6 +23,7 @@ def _stub_pynvml(
     fake = SimpleNamespace()
     fake.NVML_TEMPERATURE_GPU = 0
     fake.NVMLError = type("NVMLError", (Exception,), {})
+    fake.NVMLError_NotSupported = type("NVMLError_NotSupported", (fake.NVMLError,), {})
     fake.nvmlInit = lambda: None
     fake.nvmlShutdown = lambda: None
     fake.nvmlDeviceGetCount = lambda: 1
@@ -65,10 +67,28 @@ def test_gpu_state_is_frozen(monkeypatch: pytest.MonkeyPatch) -> None:
         state.utilization_pct = 99  # type: ignore[misc]
 
 
+def test_gpu_telemetry_survives_unsupported_power_limit(monkeypatch: pytest.MonkeyPatch) -> None:
+    from wgo.gpu.nvml import format_gpu_report, get_gpu_state
+
+    fake = _stub_pynvml(monkeypatch)
+
+    def unsupported_limit(handle: object) -> int:
+        raise fake.NVMLError_NotSupported()
+
+    fake.nvmlDeviceGetPowerManagementLimit = unsupported_limit
+    state = get_gpu_state()
+
+    assert state.available
+    assert state.utilization_pct == 42
+    assert state.power_limit_w == -1
+    assert "Power: 85.0 W (limit unavailable)" in format_gpu_report([state])
+
+
 def test_get_gpu_state_returns_unavailable_when_nvml_missing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr("wgo.gpu.nvml._pynvml", None)
+    monkeypatch.setitem(sys.modules, "pynvml", None)
     from wgo.gpu.nvml import get_gpu_state
 
     state = get_gpu_state()
