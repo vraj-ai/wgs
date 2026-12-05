@@ -49,7 +49,7 @@ The synthetic game `WGO Verify Synthetic` is written straight into the temp `pro
 
 ### `apply --dry-run`
 
-- **Requires** a build whose `wgo apply --help` lists `--dry-run`. Commit `096087b` doesn't have it. The version string is `0.1.0` either way, so the script gates on the help text and reports SKIP when the flag is missing.
+- The installed `wgo apply --help` must list `--dry-run`. A missing option fails verification.
 - **Proves:** there was no elevation or write attempt, exit 0, the plan included the power-plan and RTSS steps, the output said "dry-run", no snapshot was written, and the scheme GUID, the synthetic GPU preference and the RTSS file were unchanged.
 - **Limits:**
   - Dry-run still reads live state (powercfg, the RTSS file, and NvAPI when the profile has `nvidia_settings`) and runs a fresh diagnosis, so the plan text depends on the machine.

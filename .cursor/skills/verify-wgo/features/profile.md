@@ -10,7 +10,7 @@
 ## How to get to it (user POV)
 
 - `wgo profile`.
-- Menu item 1 (`Profile this system now`), which uses a shorter in-menu formatter.
+- Menu item 1 (`Profile this system now`) calls the same report as `wgo profile`.
 
 ## Driving it with verify-wgo.ps1
 
@@ -25,4 +25,4 @@ Preconditions:
 
 - The values (CPU %, the process list, the battery) change every run. Assert on headers only.
 - When HWiNFO is closed, the thermals section reads "HWiNFO Remote Sensor not reachable on port 27007". That is correct degraded output, not a failure.
-- The menu's profile output differs from the subcommand's (no hints). The journey drives only the subcommand.
+- The journey runs the profile report through the subcommand.
