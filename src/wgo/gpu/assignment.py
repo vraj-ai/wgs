@@ -3,10 +3,7 @@
 Two responsibilities:
 
 1. **Wrong-GPU detection** — `get_process_gpu(pid)` uses the loaded-module
-   heuristic: if `nvwgf2um.dll` is in the process's loaded modules, the dGPU
-   is in use; otherwise the iGPU is rendering. This is the most common
-   hybrid-laptop fps killer and the cheapest signal to read (no admin, no
-   driver API — just `psutil.Process.memory_maps()`).
+   heuristic to identify a single graphics driver vendor in the process.
 
 2. **Windows per-app GPU preference** — read/write
    `HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences` via `winreg`.
@@ -23,7 +20,11 @@ import psutil
 
 USER_GPU_PREFERENCES_SUBKEY = r"Software\Microsoft\DirectX\UserGpuPreferences"
 
-_DGPU_DLL = "nvwgf2um.dll"
+_NVIDIA_DRIVERS = {"nvwgf2um.dll", "nvwgf2umx.dll", "nvldumdx.dll", "nvldumd.dll"}
+_INTEL_DRIVERS = {
+    "igdumdim64.dll", "igd10iumd64.dll", "igd12umd64.dll",
+    "igdumdim32.dll", "igd10iumd32.dll", "igd12umd32.dll",
+}
 
 _PREFERENCE_VALUES = {
     "power-saving": "GpuPreference=1;",
@@ -34,20 +35,20 @@ _PREFERENCE_VALUES = {
 def get_process_gpu(pid: int) -> str:
     """Heuristic: which GPU is the process with `pid` rendering on?
 
-    Returns `"dgpu"` if `nvwgf2um.dll` is loaded, `"igpu"` if not, or
-    `"unknown"` if the process can't be inspected (AccessDenied, exited,
-    invalid pid).
+    Returns unknown when process inspection fails or the modules do not
+    identify a single graphics driver vendor.
     """
     try:
         proc = psutil.Process(pid)
         maps = proc.memory_maps()
     except (psutil.AccessDenied, psutil.NoSuchProcess, ValueError):
         return "unknown"
-    for m in maps:
-        path = getattr(m, "path", "") or ""
-        if os.path.basename(path).lower() == _DGPU_DLL:
-            return "dgpu"
-    return "igpu"
+    modules = {os.path.basename(m.path or "").lower() for m in maps}
+    nvidia = not modules.isdisjoint(_NVIDIA_DRIVERS)
+    intel = not modules.isdisjoint(_INTEL_DRIVERS)
+    if nvidia == intel:
+        return "unknown"
+    return "dgpu" if nvidia else "igpu"
 
 
 def get_windows_gpu_preference(exe_path: str) -> str | None:

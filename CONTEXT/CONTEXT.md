@@ -68,7 +68,7 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 - **psutil** — Python library for process, battery, and CPU frequency info. Covers: AC vs battery, running processes with exe paths, top CPU/RAM consumers, basic CPU freq.
 - **Windows powercfg** — `powercfg /getactivescheme` reads the active power plan; `powercfg /setactive <GUID>` switches it. No admin required to switch the current user's scheme.
 - **Windows registry (UserGpuPreferences)** — `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` stores per-app GPU preference (Power Saving / High Performance). Readable and writable from Python via `winreg` without admin. Windows-level GPU assignment that can override NVIDIA DRS.
-- **Loaded-module heuristic** — Detecting which GPU a process is using by enumerating its loaded DLLs via `psutil.Process.memory_maps()`. If `nvwgf2um.dll` is loaded → dGPU is in use. Simple, no admin, sufficient for diagnosis.
+- **Loaded-module heuristic** — Inferring GPU assignment from the graphics drivers loaded by a process. On the Laptop, NVIDIA driver modules indicate the dGPU and Intel driver modules indicate the iGPU. A mixed, empty or unreadable driver list leaves the assignment unknown.
 
 ## NVIDIA settings
 
