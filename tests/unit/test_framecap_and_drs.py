@@ -28,16 +28,15 @@ def test_rtss_writer_creates_profile_file(tmp_path: Path) -> None:
     )
     assert Path(path).exists()
     content = Path(path).read_text(encoding="utf-8")
-    assert "[Profile]" in content
-    assert "FortniteClient.exe" in content
-    assert "FramerateLimit=240" in content
-    assert "LimitFramerate=1" in content
+    assert "[Framerate]" in content
+    assert "Limit=240" in content
+    assert "LimitDenominator=1" in content
 
 
 def test_rtss_writer_overwrites_existing(tmp_path: Path) -> None:
     profiles_dir = tmp_path / "Profiles"
     profiles_dir.mkdir(parents=True, exist_ok=True)
-    target = profiles_dir / "HollowKnight.rtss"
+    target = profiles_dir / "HollowKnight.exe.cfg"
     target.write_text(
         "[Profile]\nApplication=HollowKnight.exe\nFramerateLimit=4000\n",
         encoding="utf-8",
@@ -49,8 +48,8 @@ def test_rtss_writer_overwrites_existing(tmp_path: Path) -> None:
         exe_name="HollowKnight.exe", fps_limit=240, profiles_dir=str(profiles_dir)
     )
     content = target.read_text(encoding="utf-8")
-    assert "FramerateLimit=240" in content
-    assert "FramerateLimit=4000" not in content
+    assert "Limit=240" in content
+    assert "FramerateLimit=4000" in content
 
 
 def test_rtss_writer_limit_zero_disables_cap(tmp_path: Path) -> None:
@@ -60,22 +59,21 @@ def test_rtss_writer_limit_zero_disables_cap(tmp_path: Path) -> None:
     from wgo.framecap.rtss import write_rtss_profile
 
     write_rtss_profile(exe_name="HK.exe", fps_limit=0, profiles_dir=str(profiles_dir))
-    content = (profiles_dir / "HK.rtss").read_text(encoding="utf-8")
-    assert "LimitFramerate=0" in content
-    assert "FramerateLimit=0" in content
+    content = (profiles_dir / "HK.exe.cfg").read_text(encoding="utf-8")
+    assert "Limit=0" in content
 
 
 def test_read_rtss_profile_returns_limit(tmp_path: Path) -> None:
     profiles_dir = tmp_path / "Profiles"
     profiles_dir.mkdir(parents=True, exist_ok=True)
-    (profiles_dir / "HK.rtss").write_text(
+    (profiles_dir / "HK.exe.cfg").write_text(
         "[Profile]\nApplication=HK.exe\nFramerateLimit=144\nLimitFramerate=1\n",
         encoding="utf-8",
     )
 
     from wgo.framecap.rtss import read_rtss_profile
 
-    result = read_rtss_profile("HK.rtss", profiles_dir=str(profiles_dir))
+    result = read_rtss_profile("HK.exe", profiles_dir=str(profiles_dir))
     assert result is not None
     assert result.framerate_limit == 144
     assert result.limit_enabled is True
@@ -98,7 +96,7 @@ def test_nvidia_drs_adapter_unavailable_without_dll(monkeypatch: pytest.MonkeyPa
 
     from wgo.gpu.nvapi import read_drs_setting, write_drs_setting
 
-    assert read_drs_setting("FortniteClient.exe", "0x1057EB71") is None
+    assert read_drs_setting("FortniteClient.exe", "0x1057EB71").status == "unavailable"
 
     result = write_drs_setting("FortniteClient.exe", "0x1057EB71", 2)
     assert result.success is False
@@ -213,7 +211,7 @@ def test_read_drs_setting_returns_none_when_bridge_raises(
 
     monkeypatch.setattr(nvapi, "_bridge_read_drs", _boom)
 
-    assert nvapi.read_drs_setting("FortniteClient.exe", "0x1057EB71") is None
+    assert nvapi.read_drs_setting("FortniteClient.exe", "0x1057EB71").status == "unavailable"
 
 
 def test_write_drs_setting_survives_a_before_read_failure(
@@ -338,5 +336,6 @@ def test_live_drs_read_on_real_hardware() -> None:
     """Live smoke — skipped unless WGO_RUN_INTEGRATION=1. Read-only, never saves."""
     from wgo.gpu.nvapi import read_drs_setting
 
-    value = read_drs_setting("__wgo_base_profile__", "0x1057EB71")
-    assert value is not None
+    state = read_drs_setting("__wgo_base_profile__", "0x1057EB71")
+    assert state.status in {"explicit", "inherited", "predefined"}
+    assert isinstance(state.value, int)

@@ -1,19 +1,9 @@
-"""GPU assignment heuristics + Windows per-app GPU preference (Slice 13).
-
-Two responsibilities:
-
-1. **Wrong-GPU detection** — `get_process_gpu(pid)` uses the loaded-module
-   heuristic to identify a single graphics driver vendor in the process.
-
-2. **Windows per-app GPU preference** — read/write
-   `HKCU\\Software\\Microsoft\\DirectX\\UserGpuPreferences` via `winreg`.
-   This is the Windows-level GPU assignment that can override NVIDIA DRS on a
-   hybrid laptop. HKCU only — no elevation (INV-SEC-1, INV-SEC-4).
-"""
+"""GPU assignment heuristics and Windows per-app GPU preference."""
 
 from __future__ import annotations
 
 import os.path
+import re
 import winreg
 
 import psutil
@@ -22,22 +12,23 @@ USER_GPU_PREFERENCES_SUBKEY = r"Software\Microsoft\DirectX\UserGpuPreferences"
 
 _NVIDIA_DRIVERS = {"nvwgf2um.dll", "nvwgf2umx.dll", "nvldumdx.dll", "nvldumd.dll"}
 _INTEL_DRIVERS = {
-    "igdumdim64.dll", "igd10iumd64.dll", "igd12umd64.dll",
-    "igdumdim32.dll", "igd10iumd32.dll", "igd12umd32.dll",
+    "igdumdim64.dll",
+    "igd10iumd64.dll",
+    "igd12umd64.dll",
+    "igdumdim32.dll",
+    "igd10iumd32.dll",
+    "igd12umd32.dll",
 }
 
 _PREFERENCE_VALUES = {
     "power-saving": "GpuPreference=1;",
     "high-performance": "GpuPreference=2;",
 }
+_PREFERENCE_SEGMENT = re.compile(r"^\s*gpupreference\s*=", re.IGNORECASE)
 
 
 def get_process_gpu(pid: int) -> str:
-    """Heuristic: which GPU is the process with `pid` rendering on?
-
-    Returns unknown when process inspection fails or the modules do not
-    identify a single graphics driver vendor.
-    """
+    """Heuristic: which GPU is the process with `pid` rendering on?"""
     try:
         proc = psutil.Process(pid)
         maps = proc.memory_maps()
@@ -52,41 +43,52 @@ def get_process_gpu(pid: int) -> str:
 
 
 def get_windows_gpu_preference(exe_path: str) -> str | None:
-    """Read the per-app GPU preference for `exe_path` from the registry.
-
-    Returns the `GpuPreference=N;` string, or `None` if not set.
-    HKCU only — no elevation.
-    """
+    """Read the raw per-app preference payload, or None when absent."""
     try:
-        with winreg.OpenKey(
-            winreg.HKEY_CURRENT_USER, USER_GPU_PREFERENCES_SUBKEY
-        ) as key:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, USER_GPU_PREFERENCES_SUBKEY) as key:
             value, _ = winreg.QueryValueEx(key, exe_path)
-            return value
     except FileNotFoundError:
         return None
+    if not isinstance(value, str):
+        raise TypeError(f"GPU preference for {exe_path} is not a string: {type(value).__name__}")
+    return value
 
 
-def set_windows_gpu_preference(exe_path: str, preference: str) -> None:
-    """Write the per-app GPU preference for `exe_path` to the registry.
-
-    `preference` is `"high-performance"` (GpuPreference=2;) or
-    `"power-saving"` (GpuPreference=1;). HKCU only — no elevation.
-
-    Uses `CreateKeyEx` (creates-or-opens) so the write works on a fresh
-    Windows install where the `UserGpuPreferences` key doesn't exist yet.
-    Raises `PermissionError` if the registry ACL denies write — the caller
-    (apply) catches and degrades.
-    """
-    value = _PREFERENCE_VALUES.get(preference)
-    if value is None:
+def merge_windows_gpu_preference_payload(existing: str | None, preference: str) -> str:
+    entry = _PREFERENCE_VALUES.get(preference)
+    if entry is None:
         raise ValueError(
             f"preference must be one of {list(_PREFERENCE_VALUES)!r}, got {preference!r}"
         )
+    if not existing:
+        return entry
+    segments = existing.split(";")
+    matches = [
+        index for index, segment in enumerate(segments) if _PREFERENCE_SEGMENT.match(segment)
+    ]
+    if len(matches) > 1:
+        raise ValueError("ambiguous GPU preference payload: duplicate GpuPreference entries")
+    if matches:
+        segments[matches[0]] = entry[:-1]
+        return ";".join(segments)
+    separator = "" if existing.endswith(";") else ";"
+    return existing + separator + entry
+
+
+def write_windows_gpu_preference_payload(exe_path: str, payload: str) -> None:
+    if not isinstance(payload, str):
+        raise TypeError("GPU preference payload must be a string")
     with winreg.CreateKeyEx(
         winreg.HKEY_CURRENT_USER,
         USER_GPU_PREFERENCES_SUBKEY,
         reserved=0,
         access=winreg.KEY_SET_VALUE,
     ) as key:
-        winreg.SetValueEx(key, exe_path, 0, winreg.REG_SZ, value)
+        winreg.SetValueEx(key, exe_path, 0, winreg.REG_SZ, payload)
+
+
+def set_windows_gpu_preference(exe_path: str, preference: str) -> None:
+    existing = get_windows_gpu_preference(exe_path)
+    write_windows_gpu_preference_payload(
+        exe_path, merge_windows_gpu_preference_payload(existing, preference)
+    )

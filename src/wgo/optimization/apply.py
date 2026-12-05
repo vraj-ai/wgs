@@ -185,10 +185,7 @@ def _plan_power_plan(
         after={"guid": target.guid, "name": target.name},
         target=target.guid,
         adapter_target=None,
-        summary=(
-            f"Power plan: {before.name} -> {target.name} "
-            f"({before.guid} -> {target.guid})"
-        ),
+        summary=(f"Power plan: {before.name} -> {target.name} ({before.guid} -> {target.guid})"),
         why=(
             "High Performance / Ultimate Performance reduces CPU power "
             "throttling in games. Balanced (the default) throttles under load."
@@ -202,62 +199,70 @@ def _plan_drs(profile: GameProfile, exe_name: str) -> list[PlannedFix]:
     for setting_id, value in sorted(profile.nvidia_settings.items()):
         if not isinstance(value, (str, int)) or isinstance(value, bool):
             sys.stderr.write(
-                f"warning: unsupported NVIDIA setting value for {setting_id} "
-                f"({value!r}) — skipping this DRS change.\n"
+                f"warning: unsupported NVIDIA setting {setting_id} ({value!r}); skipping.\n"
             )
             continue
-        before = read_drs_setting(exe_name, str(setting_id))
+        state = read_drs_setting(exe_name, str(setting_id))
+        before_state = state.reversible_before()
+        if before_state is None:
+            sys.stderr.write(
+                f"warning: DRS {setting_id}: cannot prove state ({state.reversibility_error()}).\n"
+            )
+            continue
         fixes.append(
             PlannedFix(
                 type="drs",
                 key=str(setting_id),
-                before={"value": before},
+                before=before_state,
                 after={"value": value},
                 target=value,
                 adapter_target=exe_name,
                 summary=(
-                    f"NVIDIA DRS {setting_id} for {exe_name}: {before!r} -> {value!r}"
+                    f"NVIDIA DRS {setting_id} for {exe_name}: "
+                    f"{state.value!r} ({state.status}) -> {value!r}"
                 ),
                 why=(
-                    "Driver-level settings (power management mode, VSync, frame "
-                    "limiter) apply only to this game's own DRS profile, and "
-                    "`wgo revert` puts them back."
+                    "Driver-level settings apply only to this game's own DRS profile. "
+                    "The prior override state is recorded exactly, and `wgo revert` "
+                    "restores it or removes only the scoped override wgo created."
                 ),
             )
         )
     return fixes
 
 
-def _plan_gpu_preference(
-    profile: GameProfile, findings: Sequence[Bottleneck]
-) -> PlannedFix | None:
-    """Step 3. Only planned when a diagnosis actually found the wrong GPU.
-
-    ADR 0006: apply's targets come from the diagnosis, not from hand-authored
-    profiles. `gpu_assignment` defaults to "dgpu" on *every* profile, so keying
-    off it alone would make `wgo apply` write the registry for games that have
-    no GPU problem at all. A WRONG_GPU finding is the trigger.
-    """
+def _plan_gpu_preference(profile: GameProfile, findings: Sequence[Bottleneck]) -> PlannedFix | None:
+    """Step 3. Only planned when a diagnosis actually found the wrong GPU."""
     if not any(f.kind is BottleneckKind.WRONG_GPU for f in findings):
         return None
     preference = _GPU_PREFERENCE_FOR_ASSIGNMENT.get(profile.gpu_assignment)
     if preference is None:
         sys.stderr.write(
-            f"warning: profile gpu_assignment {profile.gpu_assignment!r} is not "
-            "'dgpu' or 'igpu' — skipping the GPU preference change.\n"
+            f"warning: unsupported gpu_assignment {profile.gpu_assignment!r}; skipping.\n"
         )
         return None
+    try:
+        before_raw = get_windows_gpu_preference(profile.exe_path)
+    except (OSError, TypeError) as exc:
+        sys.stderr.write(
+            f"warning: skipping GPU preference; existing payload cannot be read safely: {exc}\n"
+        )
+        return None
+    from wgo.gpu.assignment import merge_windows_gpu_preference_payload
 
-    before_raw = get_windows_gpu_preference(profile.exe_path)
+    try:
+        after_raw = merge_windows_gpu_preference_payload(before_raw, preference)
+    except ValueError as exc:
+        sys.stderr.write(
+            f"warning: skipping GPU preference; existing payload is unsafe to edit: {exc}\n"
+        )
+        return None
     before_name = _preference_name(before_raw)
     return PlannedFix(
         type="gpu_preference",
         key="preference",
         before={"value": before_raw, "preference": before_name},
-        after={
-            "value": _RAW_PREFERENCE_VALUES[preference],
-            "preference": preference,
-        },
+        after={"value": after_raw, "preference": preference},
         target=preference,
         adapter_target=profile.exe_path,
         summary=(
@@ -265,10 +270,8 @@ def _plan_gpu_preference(
             f"{before_raw or '(not set)'} -> {preference}"
         ),
         why=(
-            "The game is rendering on the integrated GPU. On hybrid laptops "
-            "Windows picks the iGPU whenever a game has no explicit preference, "
-            "which caps frame rate hard no matter what else is tuned. Scoped to "
-            f"HKCU only — {before_name or 'no'} previous value is being replaced."
+            "Only the GpuPreference entry is changed; every other registry payload "
+            "byte is preserved, and the original payload is restored exactly by `wgo revert`."
         ),
     )
 
@@ -295,33 +298,43 @@ def _plan_frame_cap(profile: GameProfile, exe_name: str) -> PlannedFix | None:
     """Step 4. RTSS frame cap, from the profile's configured cap."""
     if profile.frame_cap is None:
         return None
-    before = read_rtss_profile(exe_name, profiles_dir=RTSS_PROFILES_DIR)
+    try:
+        before = read_rtss_profile(exe_name, profiles_dir=RTSS_PROFILES_DIR)
+    except OSError as exc:
+        sys.stderr.write(
+            f"warning: skipping RTSS frame cap; existing profile cannot be read safely: {exc}\n"
+        )
+        return None
     if before is None:
-        before_state: dict[str, object] = {"exists": False}
+        before_state: dict[str, object] = {"exists": False, "layout": "native"}
         before_text = "(no profile)"
     else:
+        import base64
+
         before_state = {
             "exists": True,
+            "layout": "native",
+            "content_base64": base64.b64encode(before.content).decode("ascii"),
             "framerate_limit": before.framerate_limit,
             "limit_enabled": before.limit_enabled,
         }
-        before_text = f"{before.framerate_limit} fps"
+        before_text = f"{before.framerate_limit:g} fps"
     return PlannedFix(
         type="rtss_frame_cap",
         key="framerate_limit",
         before=before_state,
         after={
             "exists": True,
+            "layout": "native",
             "framerate_limit": profile.frame_cap,
             "limit_enabled": profile.frame_cap > 0,
         },
         target=profile.frame_cap,
         adapter_target=exe_name,
-        summary=f"RTSS frame cap for {exe_name}: {before_text} -> {profile.frame_cap} fps",
+        summary=(f"RTSS frame cap for {exe_name}: {before_text} -> {profile.frame_cap} fps"),
         why=(
-            "An uncapped game renders frames past the monitor's refresh rate "
-            "that are never displayed — full board power and heat for nothing. "
-            "A cap at refresh also steadies frame pacing, reducing stutter."
+            "Only framerate keys are changed; original RTSS profile bytes "
+            "are captured exactly for `wgo revert`."
         ),
     )
 
@@ -375,9 +388,7 @@ def _print_risky_advisories(findings: Sequence[Bottleneck]) -> None:
     ]
     if not advisories:
         return
-    sys.stdout.write(
-        "\nAdvisory — risky fixes wgo will NOT apply (ADR 0006). Do these yourself:\n"
-    )
+    sys.stdout.write("\nAdvisory — risky fixes wgo will NOT apply (ADR 0006). Do these yourself:\n")
     for kind, text in advisories:
         sys.stdout.write(f"  [{kind}] {text}\n")
 
@@ -531,9 +542,7 @@ def apply_optimizations(
     )
 
 
-def _apply_power_plan(
-    fix: PlannedFix, applied: list[str], skipped: list[str]
-) -> None:
+def _apply_power_plan(fix: PlannedFix, applied: list[str], skipped: list[str]) -> None:
     if set_power_plan(str(fix.target)):
         applied.append("power_plan")
         return
@@ -551,9 +560,7 @@ def _apply_drs(fix: PlannedFix, applied: list[str], skipped: list[str]) -> None:
     sys.stderr.write(f"warning: {result.message}\n")
 
 
-def _apply_gpu_preference(
-    fix: PlannedFix, applied: list[str], skipped: list[str]
-) -> None:
+def _apply_gpu_preference(fix: PlannedFix, applied: list[str], skipped: list[str]) -> None:
     try:
         set_windows_gpu_preference(str(fix.adapter_target), str(fix.target))
     except (OSError, ValueError) as exc:
@@ -574,37 +581,37 @@ def _apply_frame_cap(
     exe_name = str(fix.adapter_target)
     fps = int(fix.target)
     try:
-        write_rtss_profile(
-            exe_name=exe_name, fps_limit=fps, profiles_dir=RTSS_PROFILES_DIR
-        )
-    except OSError as exc:
+        write_rtss_profile(exe_name=exe_name, fps_limit=fps, profiles_dir=RTSS_PROFILES_DIR)
+    except (OSError, ValueError) as exc:
         sys.stderr.write(
-            f"warning: RTSS profile write failed ({exc}) — falling back to the "
-            "NVIDIA Max Frame Rate setting.\n"
+            f"warning: RTSS profile write failed ({exc}) — falling back to NVIDIA Max Frame Rate.\n"
         )
     else:
         applied.append("rtss_frame_cap")
         return
-
-    # INV-SEC-3 for the fallback: read and persist its before-value *first*.
-    # Nothing has been mutated yet at this point — the RTSS write failed.
+    state = read_drs_setting(exe_name, MAX_FRAME_RATE_SETTING_ID)
+    before_state = state.reversible_before()
+    if before_state is None:
+        skipped.append("frame_cap (nvidia fallback unsafe)")
+        sys.stderr.write(
+            f"warning: NVIDIA fallback: cannot prove state ({state.reversibility_error()}).\n"
+        )
+        return
     changes.append(
         SettingChange(
             type="drs",
             key=MAX_FRAME_RATE_SETTING_ID,
-            before={"value": read_drs_setting(exe_name, MAX_FRAME_RATE_SETTING_ID)},
+            before=before_state,
             after={"value": fps},
             target=exe_name,
         )
     )
     persist_snapshot()
-
     result = write_drs_setting(exe_name, MAX_FRAME_RATE_SETTING_ID, fps)
     if result.success:
         applied.append("frame_cap (nvidia max frame rate)")
         return
     skipped.append("frame_cap (rtss and nvapi both unavailable)")
     sys.stderr.write(
-        f"warning: {result.message} Set the {fps} fps cap manually in the "
-        "NVIDIA Control Panel.\n"
+        f"warning: {result.message} Set the {fps} fps cap manually in the NVIDIA Control Panel.\n"
     )

@@ -1,45 +1,26 @@
-"""`wgo revert` (Slices 8 + 18).
-
-Reads `~/.wgo/last_apply_snapshot.json` and puts back what `wgo apply` changed.
-Slice 8 handled the power plan; Slice 18 restores all four safe-fix types of
-ADR 0006:
-
-* `power_plan`      -> `powercfg /setactive <before guid>`
-* `drs`             -> the game's own DRS profile, previous value
-* `gpu_preference`  -> the game's value under `HKCU\\...\\UserGpuPreferences`
-* `rtss_frame_cap`  -> the game's `.rtss` profile file
-
-Where a setting did **not exist** before apply created it, restoring means
-*removing* it rather than inventing a value: the registry value is deleted and
-the `.rtss` file is deleted. A DRS setting that had no previous value is the
-one case we cannot undo — the adapter exposes no delete — so it is reported
-honestly instead of being silently left in place.
-
-Every change is restored independently: one malformed or unrestorable entry
-warns and the rest of the batch still runs. Elevates **once** for the whole
-batch (INV-SEC-2), and only once there is actually a snapshot to restore, so a
-pointless UAC prompt never appears.
-"""
+"""Restore the settings recorded by the last apply snapshot."""
 
 from __future__ import annotations
 
+import base64
+import binascii
 import sys
 import winreg
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from wgo.elevation import ensure_elevated
 from wgo.framecap.rtss import (
     DEFAULT_PROFILES_DIR,
+    delete_legacy_rtss_profile,
     delete_rtss_profile,
-    write_rtss_profile,
+    write_legacy_rtss_profile,
+    write_rtss_profile_bytes,
 )
-from wgo.gpu.assignment import USER_GPU_PREFERENCES_SUBKEY, set_windows_gpu_preference
-from wgo.gpu.nvapi import write_drs_setting
+from wgo.gpu.assignment import USER_GPU_PREFERENCES_SUBKEY, write_windows_gpu_preference_payload
+from wgo.gpu.nvapi import delete_drs_setting, write_drs_setting
 from wgo.optimization.snapshot import load_snapshot
 from wgo.system.power import set_power_plan
 
-#: Where `.rtss` profiles live. Module-level so tests can point it somewhere
-#: harmless — nothing in the suite may write to real Program Files.
 RTSS_PROFILES_DIR = DEFAULT_PROFILES_DIR
 
 
@@ -51,13 +32,6 @@ def is_elevated() -> bool:
 
 
 def delete_windows_gpu_preference(exe_path: str) -> bool:
-    """Remove the per-app GPU preference apply created. Returns True if removed.
-
-    The exact inverse of `set_windows_gpu_preference` for the case where no
-    preference existed beforehand. Scoped to the same single documented target
-    — the game's own value under `HKCU\\Software\\Microsoft\\DirectX\\
-    UserGpuPreferences` (INV-SEC-4). The key itself is left alone.
-    """
     try:
         with winreg.OpenKey(
             winreg.HKEY_CURRENT_USER,
@@ -76,160 +50,180 @@ class RevertResult:
     success: bool
     message: str
     restored: list[str]
+    failed: list[str] = field(default_factory=list)
 
 
-def _restore_power_plan(before: dict[str, object], restored: list[str]) -> None:
+def _restore_power_plan(before: dict[str, object], restored: list[str]) -> str | None:
     guid = str(before.get("guid", ""))
     if not guid:
-        sys.stderr.write("warning: power_plan snapshot has no guid; skipping.\n")
-        return
+        return "power_plan snapshot has no guid"
     if set_power_plan(guid):
         restored.append(f"power_plan -> {guid}")
         sys.stdout.write(f"Reverted: power plan -> {guid}\n")
-    else:
-        sys.stderr.write(f"warning: could not restore power plan {guid}\n")
+        return None
+    return f"could not restore power plan {guid}"
 
 
 def _restore_drs(
     key: str, target: str | None, before: dict[str, object], restored: list[str]
-) -> None:
+) -> str | None:
     if not target:
-        sys.stderr.write(
-            f"warning: DRS change {key} has no recorded exe; skipping.\n"
+        return f"DRS change {key} has no recorded exe"
+    state = before.get("state")
+    if state in {"inherited", "absent"}:
+        result = delete_drs_setting(target, key)
+        if result.success:
+            restored.append(f"drs:{key} -> (scoped override removed)")
+            sys.stdout.write(f"Reverted: removed scoped DRS override {key} for {target}\n")
+            return None
+        return result.message
+    if state == "explicit":
+        value = before.get("value")
+        if isinstance(value, bool) or not isinstance(value, (int, str)):
+            return f"DRS snapshot for {key} has an unrestorable explicit value {value!r}"
+        result = write_drs_setting(target, key, value)
+        if result.success:
+            restored.append(f"drs:{key} -> {value!r}")
+            sys.stdout.write(f"Reverted: DRS {key} for {target} -> {value!r}\n")
+            return None
+        return result.message
+    if state is None and "value" in before:
+        return (
+            f"legacy DRS snapshot for {key} cannot prove whether the previous state "
+            "was missing, inherited, or a read failure; no DRS mutation was made"
         )
-        return
-    value = before.get("value")
-    if value is None:
-        # The setting had no value before apply created it, and the NvAPI
-        # adapter exposes no delete. Say so rather than pretend.
-        sys.stderr.write(
-            f"warning: DRS setting {key} for {target} had no previous value — "
-            "wgo cannot remove it. Reset it in the NVIDIA Control Panel.\n"
-        )
-        return
-    result = write_drs_setting(target, key, value)
-    if result.success:
-        restored.append(f"drs:{key} -> {value!r}")
-        sys.stdout.write(f"Reverted: DRS {key} for {target} -> {value!r}\n")
-    else:
-        sys.stderr.write(f"warning: {result.message}\n")
+    return f"DRS snapshot for {key} has unknown state {state!r}"
 
 
 def _restore_gpu_preference(
     target: str | None, before: dict[str, object], restored: list[str]
-) -> None:
+) -> str | None:
     if not target:
-        sys.stderr.write("warning: gpu_preference change has no exe path; skipping.\n")
-        return
-    preference = before.get("preference")
-    if preference is None:
+        return "gpu_preference change has no exe path"
+    payload = before.get("value")
+    if payload is None:
         if delete_windows_gpu_preference(target):
             restored.append(f"gpu_preference -> (removed) {target}")
             sys.stdout.write(f"Reverted: removed GPU preference for {target}\n")
-        else:
-            sys.stderr.write(
-                f"warning: could not remove the GPU preference for {target}\n"
-            )
-        return
+            return None
+        return f"could not remove the GPU preference for {target}"
+    if not isinstance(payload, str):
+        return f"gpu_preference snapshot for {target} has a non-string payload"
     try:
-        set_windows_gpu_preference(target, str(preference))
-    except (OSError, ValueError) as exc:
-        sys.stderr.write(f"warning: could not restore the GPU preference: {exc}\n")
-    else:
-        restored.append(f"gpu_preference -> {preference}")
-        sys.stdout.write(f"Reverted: GPU preference for {target} -> {preference}\n")
+        write_windows_gpu_preference_payload(target, payload)
+    except (OSError, TypeError) as exc:
+        return f"could not restore the GPU preference payload: {exc}"
+    restored.append("gpu_preference -> exact payload")
+    sys.stdout.write(f"Reverted: exact GPU preference payload for {target}\n")
+    return None
 
 
 def _restore_frame_cap(
     target: str | None, before: dict[str, object], restored: list[str]
-) -> None:
+) -> str | None:
     if not target:
-        sys.stderr.write("warning: rtss change has no exe name; skipping.\n")
-        return
+        return "rtss change has no exe name"
+    layout = before.get("layout")
+    if layout == "native":
+        if not before.get("exists"):
+            if delete_rtss_profile(target, profiles_dir=RTSS_PROFILES_DIR):
+                restored.append(f"rtss_frame_cap -> (removed) {target}")
+                sys.stdout.write(f"Reverted: removed the RTSS profile for {target}\n")
+                return None
+            return f"no RTSS profile to remove for {target}"
+        encoded = before.get("content_base64")
+        if not isinstance(encoded, str):
+            return f"RTSS snapshot for {target} does not contain exact original bytes"
+        try:
+            content = base64.b64decode(encoded.encode("ascii"), validate=True)
+        except (UnicodeEncodeError, binascii.Error) as exc:
+            return f"RTSS snapshot for {target} has invalid exact-byte data: {exc}"
+        try:
+            write_rtss_profile_bytes(target, content, profiles_dir=RTSS_PROFILES_DIR)
+        except OSError as exc:
+            return f"could not restore exact RTSS bytes: {exc}"
+        restored.append("rtss_frame_cap -> exact bytes")
+        sys.stdout.write(f"Reverted: exact RTSS profile bytes for {target}\n")
+        return None
+    if layout is not None:
+        return f"RTSS snapshot for {target} has unknown layout {layout!r}"
+
     if not before.get("exists"):
-        if delete_rtss_profile(target, profiles_dir=RTSS_PROFILES_DIR):
-            restored.append(f"rtss_frame_cap -> (removed) {target}")
-            sys.stdout.write(f"Reverted: removed the RTSS profile for {target}\n")
-        else:
-            sys.stderr.write(
-                f"warning: no RTSS profile to remove for {target}\n"
-            )
-        return
-    # A profile that recorded a limit but had limiting disabled reverts to 0,
-    # which is how `write_rtss_profile` spells "cap off". The snapshot is a
-    # file on disk, so its fields are parsed defensively rather than trusted.
+        if delete_legacy_rtss_profile(target, profiles_dir=RTSS_PROFILES_DIR):
+            restored.append(f"rtss_frame_cap -> (removed legacy) {target}")
+            sys.stdout.write(f"Reverted: removed the legacy RTSS profile for {target}\n")
+            return None
+        return f"no legacy RTSS profile to remove for {target}"
     raw_limit = before.get("framerate_limit", 0)
     if not isinstance(raw_limit, int) or isinstance(raw_limit, bool):
-        sys.stderr.write(
-            f"warning: RTSS snapshot for {target} has a non-numeric limit "
-            f"({raw_limit!r}); restoring with the cap off.\n"
-        )
         raw_limit = 0
     fps = raw_limit if before.get("limit_enabled", True) else 0
     try:
-        write_rtss_profile(
-            exe_name=target, fps_limit=fps, profiles_dir=RTSS_PROFILES_DIR
-        )
+        write_legacy_rtss_profile(target, fps, profiles_dir=RTSS_PROFILES_DIR)
     except OSError as exc:
-        sys.stderr.write(f"warning: could not restore the RTSS profile: {exc}\n")
-    else:
-        restored.append(f"rtss_frame_cap -> {fps}")
-        sys.stdout.write(f"Reverted: RTSS cap for {target} -> {fps} fps\n")
+        return f"could not restore the legacy RTSS profile: {exc}"
+    sys.stderr.write(
+        f"warning: legacy RTSS snapshot for {target} did not capture exact bytes; "
+        "restored the recorded cap best-effort while preserving current file content.\n"
+    )
+    restored.append(f"rtss_frame_cap -> legacy {fps}")
+    sys.stdout.write(f"Reverted: legacy RTSS cap for {target} -> {fps} fps\n")
+    return None
 
 
 def revert_last_apply() -> RevertResult:
     snapshot = load_snapshot()
     if snapshot is None:
-        return RevertResult(
-            success=False, message="no snapshot found — nothing to revert.", restored=[]
-        )
+        return RevertResult(False, "no snapshot found — nothing to revert.", [])
 
-    # INV-SEC-2: one elevation for the whole restore batch, and only once we
-    # know there is something to restore.
     if not is_elevated() and not ensure_elevated(["revert"]):
-        return RevertResult(
-            success=False,
-            message="elevation declined — cannot revert system changes.",
-            restored=[],
-        )
+        return RevertResult(False, "elevation declined — cannot revert system changes.", [])
 
     restored: list[str] = []
+    failed: list[str] = []
+    attempted = 0
     for change in snapshot.changes:
         if not isinstance(change, dict):
-            sys.stderr.write("warning: snapshot entry is not an object; skipping.\n")
+            failed.append("snapshot entry is not an object")
             continue
         before = change.get("before")
         if not isinstance(before, dict):
-            sys.stderr.write(
-                f"warning: snapshot entry {change.get('type')!r} has no usable "
-                "before-value; skipping.\n"
-            )
+            failed.append(f"snapshot entry {change.get('type')!r} has no usable before-value")
             continue
         raw_target = change.get("target")
         target = str(raw_target) if isinstance(raw_target, str) else None
         key = str(change.get("key", ""))
-
         kind = change.get("type")
+        attempted += 1
         if kind == "power_plan":
-            _restore_power_plan(before, restored)
+            error = _restore_power_plan(before, restored)
         elif kind == "drs":
-            _restore_drs(key, target, before, restored)
+            error = _restore_drs(key, target, before, restored)
         elif kind == "gpu_preference":
-            _restore_gpu_preference(target, before, restored)
+            error = _restore_gpu_preference(target, before, restored)
         elif kind == "rtss_frame_cap":
-            _restore_frame_cap(target, before, restored)
+            error = _restore_frame_cap(target, before, restored)
         else:
-            sys.stderr.write(f"warning: unknown change type {kind!r}; skipping.\n")
+            error = f"unknown change type {kind!r}"
+        if error is not None:
+            failed.append(error)
+            sys.stderr.write(f"warning: {error}\n")
 
-    if not restored:
+    if restored and not failed:
+        return RevertResult(True, f"reverted {len(restored)} change(s).", restored, failed)
+    if restored:
         return RevertResult(
-            success=False,
-            message="snapshot contained no restorable changes.",
-            restored=[],
+            False,
+            f"partially reverted {len(restored)} of {attempted} change(s); "
+            f"{len(failed)} failed or were unsafe to restore.",
+            restored,
+            failed,
         )
-
-    return RevertResult(
-        success=True,
-        message=f"reverted {len(restored)} change(s).",
-        restored=restored,
-    )
+    if failed:
+        return RevertResult(
+            False,
+            f"no changes reverted; {len(failed)} failed or were unsafe to restore.",
+            restored,
+            failed,
+        )
+    return RevertResult(False, "snapshot contained no restorable changes.", restored, failed)

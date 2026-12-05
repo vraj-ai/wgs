@@ -12,8 +12,11 @@ dies part way through the batch still leaves a fully revertable record.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
 import sys
+import tempfile
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -60,10 +63,18 @@ def save_snapshot(game: str, changes: Sequence[SettingChange]) -> str:
         changes=[asdict(c) for c in changes],
     )
     path = config.SNAPSHOT_PATH
-    path.write_text(
-        json.dumps(asdict(snap), indent=2, ensure_ascii=False) + "\n",
-        encoding="utf-8",
-    )
+    payload = json.dumps(asdict(snap), indent=2, ensure_ascii=False) + "\n"
+    fd, temporary = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+        raise
     return str(path)
 
 
