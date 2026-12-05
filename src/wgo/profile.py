@@ -62,7 +62,7 @@ def _format_top_consumers(processes: list[ProcessInfo], label: str, value_attr: 
 
 
 def format_profile_report() -> str:
-    processes = list_processes()
+    processes = list_processes(measure_cpu=True)
     sections = [
         _format_battery(),
         _format_power_plan(),

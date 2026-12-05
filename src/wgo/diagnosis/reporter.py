@@ -53,7 +53,7 @@ from wgo.gpu.nvml import get_gpu_state_or_unavailable
 from wgo.profiles import get_game
 from wgo.sensors.hwinfo import SensorSnapshot, read_sensors
 from wgo.system.power import get_battery_state, get_power_plan
-from wgo.system.processes import ProcessInfo, top_consumers
+from wgo.system.processes import ProcessInfo, list_processes, top_consumers
 
 if TYPE_CHECKING:
     from wgo.diagnosis.sampler import LiveSample
@@ -473,7 +473,10 @@ def _find_running_pid(profile: GameProfile) -> int | None:
 def _gather_system_state(process_peaks: list[ProcessInfo] | None = None) -> SimpleNamespace:
     battery = get_battery_state()
     plan = get_power_plan()
-    consumers = top_consumers(5) if process_peaks is None else process_peaks[:5]
+    consumers = (
+        top_consumers(5, processes=list_processes(measure_cpu=True)) if process_peaks is None
+        else process_peaks[:5]
+    )
     if battery is None:
         power_source = "unknown"
     else:

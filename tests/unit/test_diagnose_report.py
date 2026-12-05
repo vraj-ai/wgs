@@ -120,8 +120,8 @@ def env(monkeypatch: pytest.MonkeyPatch, wgo_home: Path) -> SimpleNamespace:
     )
     monkeypatch.setattr(
         reporter,
-        "top_consumers",
-        lambda n=5: [
+        "list_processes",
+        lambda **kwargs: [
             SimpleNamespace(name="chrome.exe", pid=10, cpu_percent=34.0, rss_mb=500.0)
         ],
     )
@@ -716,7 +716,7 @@ def test_failed_core_counters_preserve_process_observations_without_a_cpu_claim(
     env.running_pid = 4242
     env.sample = _sample(gpu_util_avg=15.0, peak_cpu_thread_pct=-1.0)
     monkeypatch.setattr(
-        reporter, "top_consumers", lambda n: [SimpleNamespace(pid=3, name="helper.exe", cpu_percent=900)]
+        reporter, "list_processes", lambda **kwargs: [SimpleNamespace(pid=3, name="helper.exe", cpu_percent=900)]
     )
     assert reporter.run_diagnose(GAME.name, symptom=Symptom.FPS_LOW) == 0
     report = _only_report(env.logs).read_text(encoding="utf-8")

@@ -6,6 +6,7 @@ Wraps `psutil` for running processes, CPU %, and RSS. Callers see plain
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
 
 import psutil
@@ -47,13 +48,24 @@ def busiest_logical_cpu_pct() -> float | None:
     return max(values, default=None)
 
 
-def list_processes() -> list[ProcessInfo]:
-    """Read CPU and RSS for accessible processes without psutil's slow access-denied fallback."""
-    snapshot: list[ProcessInfo] = []
+def list_processes(*, measure_cpu: bool = False) -> list[ProcessInfo]:
+    """Read accessible processes. One-shot callers measure CPU over one shared interval."""
+    accessible = []
     for proc in psutil.process_iter(["pid", "name"]):
         try:
             access = win32con.PROCESS_QUERY_LIMITED_INFORMATION
             win32api.OpenProcess(access, False, proc.pid).Close()
+            if measure_cpu:
+                proc.cpu_percent()
+            accessible.append(proc)
+        except (pywintypes.error, psutil.Error, OSError):
+            continue
+    if measure_cpu and accessible:
+        time.sleep(0.15)
+
+    snapshot: list[ProcessInfo] = []
+    for proc in accessible:
+        try:
             with proc.oneshot():
                 snapshot.append(
                     ProcessInfo(
