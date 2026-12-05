@@ -36,12 +36,14 @@ from __future__ import annotations
 
 import re
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 from wgo import config
+from wgo.cli_text import unknown_game
 from wgo.config import ensure_wgo_home
 from wgo.detection import detect_running_game
 from wgo.diagnosis.engine import Bottleneck, Symptom, diagnose
@@ -49,9 +51,9 @@ from wgo.diagnosis.sampler import DEFAULT_DURATION_S, take_live_sample
 from wgo.gpu.assignment import get_process_gpu
 from wgo.gpu.nvml import get_gpu_state_or_unavailable
 from wgo.profiles import get_game
-from wgo.sensors.hwinfo import read_sensors
+from wgo.sensors.hwinfo import SensorSnapshot, read_sensors
 from wgo.system.power import get_battery_state, get_power_plan
-from wgo.system.processes import top_consumers
+from wgo.system.processes import ProcessInfo, list_processes, top_consumers
 
 if TYPE_CHECKING:
     from wgo.diagnosis.sampler import LiveSample
@@ -114,10 +116,17 @@ def unobserved_inputs(
             missing.append("GPU telemetry — NVIDIA NVML was not readable")
         if not sample.psutil_available:
             missing.append("process CPU telemetry — psutil was not readable")
+        if not sample.logical_cpu_available:
+            missing.append("peak logical CPU utilization — no measured CPU interval")
         if not sample.hwinfo_available:
             missing.append(
                 "CPU throttling flags — the HWiNFO Remote Sensor was unreachable"
             )
+        else:
+            if sample.any_prochot is None:
+                missing.append("PROCHOT — HWiNFO supplied no reading")
+            if sample.any_bdprochot is None:
+                missing.append("BDPROCHOT — HWiNFO supplied no reading")
     return missing
 
 
@@ -264,19 +273,15 @@ def format_gpu_assignment(process_gpu: str, *, game_running: bool) -> str:
         )
     if observed == "dgpu":
         return (
-            "dgpu — the dedicated NVIDIA GPU is rendering this game\n"
-            "(nvwgf2um.dll is loaded). No wrong-GPU problem."
+            "dgpu — the game's loaded graphics driver points to the dedicated NVIDIA GPU."
         )
     if observed == "igpu":
         return (
-            "igpu — the integrated GPU is rendering this game; the\n"
-            "dedicated GPU is idle. See the WRONG_GPU finding below."
+            "igpu — the game's loaded graphics driver points to the integrated Intel GPU."
         )
     return (
-        "unknown — could not read the game's loaded modules, so this\n"
-        "check is inconclusive. Usually access to the process was denied;\n"
-        "`wgo diagnose` never elevates (INV-SEC-1). Wrong-GPU can be\n"
-        "neither confirmed nor ruled out from this run."
+        "unknown — could not identify a single graphics driver vendor. Process "
+        "access may also be restricted. The wrong-GPU check is inconclusive."
     )
 
 
@@ -300,8 +305,11 @@ def format_live_sample(sample: LiveSample) -> str:
         out += _kv("GPU utilization", "unavailable (NVIDIA telemetry not readable)")
         out += _kv("GPU board power", "unavailable (NVIDIA telemetry not readable)")
 
+    if sample.logical_cpu_available:
+        out += _kv("Peak logical CPU", f"{sample.peak_cpu_thread_pct:.0f}%")
+    else:
+        out += _kv("Peak logical CPU", "unavailable (no measured CPU interval)")
     if sample.psutil_available:
-        out += _kv("Peak CPU thread", f"{sample.peak_cpu_thread_pct:.0f}%")
         if sample.top_consumer is not None:
             out += _kv(
                 "Busiest process",
@@ -311,14 +319,14 @@ def format_live_sample(sample: LiveSample) -> str:
         else:
             out += _kv("Busiest process", "none above the reporting threshold")
     else:
-        out += _kv("Peak CPU thread", "unavailable (process telemetry not readable)")
         out += _kv("Busiest process", "unavailable (process telemetry not readable)")
 
     if sample.hwinfo_available:
+        flag_text = {True: "yes", False: "no", None: "unavailable"}
         out += _kv(
             "Throttling",
-            f"PROCHOT {'yes' if sample.any_prochot else 'no'}"
-            f" / BDPROCHOT {'yes' if sample.any_bdprochot else 'no'}",
+            f"PROCHOT {flag_text[sample.any_prochot]} / "
+            f"BDPROCHOT {flag_text[sample.any_bdprochot]}",
         )
     else:
         out += _kv("Throttling", "unavailable — HWiNFO Remote Sensor unreachable")
@@ -360,14 +368,15 @@ def format_static_checks(
 
     consumers = getattr(system_state, "top_consumers", []) or []
     if consumers:
+        metric = "peak CPU" if getattr(system_state, "sampled_processes", False) else "CPU"
         listed = "\n".join(
             f"{getattr(p, 'name', '<unknown>')} "
-            f"({getattr(p, 'cpu_percent', 0.0):.0f}% CPU)"
+            f"({getattr(p, 'cpu_percent', 0.0):.0f}% {metric})"
             for p in consumers
         )
-        out += _kv("Background load", listed)
+        out += _kv("Top CPU processes", listed)
     else:
-        out += _kv("Background load", "no processes reported")
+        out += _kv("Top CPU processes", "no processes reported")
     return out
 
 
@@ -461,10 +470,13 @@ def _find_running_pid(profile: GameProfile) -> int | None:
     return None
 
 
-def _gather_system_state() -> SimpleNamespace:
+def _gather_system_state(process_peaks: list[ProcessInfo] | None = None) -> SimpleNamespace:
     battery = get_battery_state()
     plan = get_power_plan()
-    consumers = top_consumers(5)
+    consumers = (
+        top_consumers(5, processes=list_processes(measure_cpu=True)) if process_peaks is None
+        else process_peaks[:5]
+    )
     if battery is None:
         power_source = "unknown"
     else:
@@ -475,33 +487,26 @@ def _gather_system_state() -> SimpleNamespace:
         power_plan_name=(plan.name if plan else "unknown"),
         top_cpu_consumer=(consumers[0].name if consumers else None),
         top_consumers=consumers,
+        sampled_processes=process_peaks is not None,
     )
 
 
-def run_diagnose(game_name: str, symptom: Symptom | None = None) -> int:
-    """Diagnose `game_name`, print the findings, and save a report.
+@dataclass(frozen=True)
+class Diagnosis:
+    pid: int | None
+    sample: LiveSample | None
+    system_state: SimpleNamespace
+    process_gpu: str
+    findings: list[Bottleneck]
 
-    `symptom` skips the interactive picker (the `--symptom` flag). Returns 0
-    for any diagnosis that ran — including the degraded static one — and 1
-    only when the game was never registered, which is a user error rather
-    than a degraded condition.
 
-    Never elevates (INV-SEC-1).
-    """
-    profile = get_game(game_name)
-    if profile is None:
-        sys.stderr.write(f"error: no game named '{game_name}' — run `wgo add-game` first.\n")
-        return 1
-
-    if symptom is None:
-        symptom = prompt_for_symptom()
-
+def collect_diagnosis(profile: GameProfile, symptom: Symptom) -> Diagnosis:
+    """Observe the game and produce findings without saving or applying changes."""
     pid = _find_running_pid(profile)
-    game_running = pid is not None
 
     sample: LiveSample | None = None
     process_gpu = "unknown"
-    if game_running and pid is not None:
+    if pid is not None:
         sys.stdout.write(
             f"\n{profile.name} is running (PID {pid}). Sampling for "
             f"{DEFAULT_DURATION_S:.0f} seconds — play normally.\n"
@@ -516,44 +521,66 @@ def run_diagnose(game_name: str, symptom: Symptom | None = None) -> int:
             "Running the static checks that are possible without it.\n"
         )
 
-    system_state = _gather_system_state()
-    consumers = system_state.top_consumers
-    top_thread_pct = consumers[0].cpu_percent if consumers else 0.0
+    process_peaks = None
+    if sample is not None and sample.process_peaks is not None:
+        game_name = Path(profile.exe_path).name.casefold()
+        process_peaks = [
+            p for p in sample.process_peaks
+            if p.pid not in (0, pid) and p.name.casefold() != game_name
+        ]
+    system_state = _gather_system_state(process_peaks)
     gpu = get_gpu_state_or_unavailable()
-    sensors = read_sensors()
+    sensors = (
+        read_sensors() if sample is None or sample.hwinfo_available
+        else SensorSnapshot.unavailable()
+    )
 
     findings = diagnose(
         profile,
         system_state,
         gpu,
         sensors,
-        top_thread_pct=top_thread_pct,
         live_sample=sample,
         symptom=symptom,
         process_gpu=process_gpu,
+        game_pid=pid,
     )
 
+    return Diagnosis(pid, sample, system_state, process_gpu, findings)
+
+
+def run_diagnose(game_name: str, symptom: Symptom | None = None) -> int:
+    """Diagnose a registered game, print the findings, and save a report."""
+    profile = get_game(game_name)
+    if profile is None:
+        sys.stderr.write(f"error: {unknown_game(game_name)}\n")
+        return 1
+    if symptom is None:
+        symptom = prompt_for_symptom()
+    diagnosis = collect_diagnosis(profile, symptom)
+    game_running = diagnosis.pid is not None
     timestamp = datetime.now()
     body = build_report(
         profile,
         symptom,
-        findings,
-        system_state,
-        process_gpu,
-        sample,
+        diagnosis.findings,
+        diagnosis.system_state,
+        diagnosis.process_gpu,
+        diagnosis.sample,
         timestamp,
         game_running=game_running,
-        pid=pid,
+        pid=diagnosis.pid,
     )
 
     # Print before saving: a full disk must not cost the user the diagnosis.
     sys.stdout.write(format_static_checks(
-        profile, system_state, process_gpu, game_running=game_running
+        profile, diagnosis.system_state, diagnosis.process_gpu, game_running=game_running
     ))
     sys.stdout.write(_heading("Findings"))
     sys.stdout.write(
         format_findings(
-            findings, unobserved_inputs(sample, process_gpu, game_running=game_running)
+            diagnosis.findings,
+            unobserved_inputs(diagnosis.sample, diagnosis.process_gpu, game_running=game_running),
         )
     )
 

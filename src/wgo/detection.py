@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from wgo.profiles import GameProfile
-from wgo.system.processes import list_processes
+from wgo.system.processes import matching_executables
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -55,20 +55,18 @@ def detect_running_game(profiles: Sequence[GameProfile]) -> DetectionResult | No
     and `profile`/`pid` are None (caller picks).
     """
     try:
-        processes = list_processes()
+        names = {Path(profile.exe_path).name.casefold() for profile in profiles}
+        processes = matching_executables(names)
     except (PermissionError, OSError):
         return None
 
     profile_paths = {_normalize(p.exe_path): p for p in profiles}
 
     matches: list[ProcessMatch] = []
-    for proc in processes:
-        exe = getattr(proc, "exe", None)
-        if not exe:
-            continue
+    for pid, exe in processes:
         normalized = _normalize(exe)
         if normalized in profile_paths:
-            matches.append(ProcessMatch(profile=profile_paths[normalized], pid=proc.pid))
+            matches.append(ProcessMatch(profile=profile_paths[normalized], pid=pid))
 
     if not matches:
         return DetectionResult(profile=None, pid=None, match_count=0, all_matches=[])

@@ -7,6 +7,7 @@ default (see pytest_collection_modifyitems).
 
 from __future__ import annotations
 
+import ctypes
 import os
 import sys
 from pathlib import Path
@@ -17,6 +18,15 @@ import pytest
 _SRC = Path(__file__).parent.parent / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
+
+
+@pytest.fixture(autouse=True)
+def block_windows_elevation(monkeypatch: pytest.MonkeyPatch) -> None:
+    if sys.platform == "win32":
+        def unexpected_shell_execute(*args: object) -> None:
+            pytest.fail(f"Unit tests must stub the Windows shell call: {args[1]!r}")
+
+        monkeypatch.setattr(ctypes.windll.shell32, "ShellExecuteW", unexpected_shell_execute)
 
 
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:

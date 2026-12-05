@@ -11,6 +11,7 @@ import ctypes
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
 
 
 def is_elevated() -> bool:
@@ -21,15 +22,14 @@ def is_elevated() -> bool:
         return False
 
 
-def relaunch_elevated() -> int:
-    """Re-launch the current script with UAC. Returns the ShellExecuteW rc.
+def relaunch_elevated(argv: Sequence[str] | None = None) -> int:
+    """Re-launch the installed wgo module with UAC. Returns the ShellExecuteW rc.
 
     rc > 32 means success (the elevated instance is running, parent should exit).
     rc <= 32 means failure (e.g. 1223 = ERROR_CANCELLED when user declined UAC).
     """
-    params = subprocess.list2cmdline(
-        [os.path.abspath(sys.argv[0])] + list(sys.argv[1:])
-    )
+    arguments = sys.argv[1:] if argv is None else argv
+    params = subprocess.list2cmdline(["-I", "-m", "wgo", *arguments])
     try:
         rc = ctypes.windll.shell32.ShellExecuteW(
             None, "runas", sys.executable, params, os.getcwd(), 1
@@ -39,7 +39,7 @@ def relaunch_elevated() -> int:
     return int(rc)
 
 
-def ensure_elevated() -> bool:
+def ensure_elevated(argv: Sequence[str] | None = None) -> bool:
     """Re-launch elevated if not already. Returns True if we are now elevated.
 
     If we had to relaunch, the parent process exits. If the user declined UAC,
@@ -47,7 +47,7 @@ def ensure_elevated() -> bool:
     """
     if is_elevated():
         return True
-    rc = relaunch_elevated()
+    rc = relaunch_elevated(argv)
     if rc <= 32:
         return False
     sys.exit(0)

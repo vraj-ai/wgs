@@ -6,6 +6,7 @@ No real registry writes; no real process introspection.
 
 from __future__ import annotations
 
+import winreg
 from types import SimpleNamespace
 
 import pytest
@@ -37,20 +38,25 @@ def test_get_process_gpu_returns_dgpu_when_nvidia_dll_loaded(
     assert result == "dgpu"
 
 
-def test_get_process_gpu_returns_igpu_when_no_nvidia_dll(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize(
+    ("driver_names", "expected"),
+    [
+        (["nvldumdx.dll"], "dgpu"),
+        (["nvwgf2umx.dll"], "dgpu"),
+        (["igd10iumd64.dll"], "igpu"),
+        (["igd12umd64.dll", "nvldumdx.dll"], "unknown"),
+        (["kernel32.dll", "user32.dll"], "unknown"),
+    ],
+)
+def test_gpu_assignment_requires_unambiguous_driver_evidence(
+    monkeypatch: pytest.MonkeyPatch, driver_names: list[str], expected: str,
 ) -> None:
-    """No nvwgf2um.dll loaded ⇒ the game is on the integrated GPU."""
     from wgo.gpu import assignment
 
     monkeypatch.setattr(
-        "psutil.Process",
-        lambda pid: _fake_proc_with_maps(
-            [r"C:\Windows\System32\kernel32.dll", r"C:\Windows\System32\user32.dll"]
-        ),
+        "psutil.Process", lambda pid: _fake_proc_with_maps(driver_names)
     )
-    result = assignment.get_process_gpu(1234)
-    assert result == "igpu"
+    assert assignment.get_process_gpu(1234) == expected
 
 
 def test_get_process_gpu_case_insensitive_dll_match(
@@ -86,7 +92,7 @@ def test_get_process_gpu_no_substring_false_positive(
         ),
     )
     result = assignment.get_process_gpu(1234)
-    assert result == "igpu"
+    assert result == "unknown"
 
 
 def test_get_process_gpu_returns_unknown_on_negative_pid(
@@ -100,17 +106,16 @@ def test_get_process_gpu_returns_unknown_on_negative_pid(
     assert result == "unknown"
 
 
-def test_get_process_gpu_empty_maps_returns_igpu(
+def test_get_process_gpu_empty_maps_returns_unknown(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Empty memory_maps list (edge case) ⇒ igpu, not a crash."""
     from wgo.gpu import assignment
 
     monkeypatch.setattr(
         "psutil.Process", lambda pid: _fake_proc_with_maps([])
     )
     result = assignment.get_process_gpu(1234)
-    assert result == "igpu"
+    assert result == "unknown"
 
 
 def test_get_process_gpu_handles_none_path_in_maps(
@@ -124,7 +129,7 @@ def test_get_process_gpu_handles_none_path_in_maps(
         lambda pid: _fake_proc_with_maps([None, r"C:\Windows\System32\kernel32.dll"]),
     )
     result = assignment.get_process_gpu(1234)
-    assert result == "igpu"
+    assert result == "unknown"
 
 
 def test_get_process_gpu_returns_unknown_on_access_denied(
@@ -180,7 +185,7 @@ def test_get_windows_gpu_preference_reads_existing_value(
     def fake_query_value_ex(key, value_name):
         if value_name not in store:
             raise FileNotFoundError("value not found")
-        return (store[value_name], "REG_SZ")
+        return (store[value_name], winreg.REG_SZ)
 
     monkeypatch.setattr("winreg.HKEY_CURRENT_USER", 0x80000001)
     monkeypatch.setattr("winreg.OpenKey", fake_open_key)
@@ -368,7 +373,7 @@ def test_set_then_get_round_trips(monkeypatch: pytest.MonkeyPatch) -> None:
     def fake_query_value_ex(key, value_name):
         if value_name not in store:
             raise FileNotFoundError("not set")
-        return (store[value_name], "REG_SZ")
+        return (store[value_name], winreg.REG_SZ)
 
     monkeypatch.setattr("winreg.HKEY_CURRENT_USER", 0x80000001)
     monkeypatch.setattr("winreg.CreateKeyEx", fake_create_key_ex)

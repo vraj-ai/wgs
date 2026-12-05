@@ -48,4 +48,4 @@ If proposed work conflicts with an ADR, surface the conflict explicitly. Do not 
 
 ## Tracker relationship
 
-Project context explains the product, invariants, slice design, and historical decisions. Linear owns live workflow state. Keep stable requirements in `CONTEXT/`; keep assignment, status, evidence, and closure in Linear. Record a compact `WIN-###` mapping beside existing historical GitHub issue mappings, but do not copy full tracker conversations into the repository.
+Project context explains the product, invariants, slice design and historical decisions. Keep stable requirements in `CONTEXT/`. Use GitHub Issues and pull requests for current ownership, status, verification and closure. Historical handoffs retain their original tracker identifiers.

@@ -68,7 +68,7 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 - **psutil** — Python library for process, battery, and CPU frequency info. Covers: AC vs battery, running processes with exe paths, top CPU/RAM consumers, basic CPU freq.
 - **Windows powercfg** — `powercfg /getactivescheme` reads the active power plan; `powercfg /setactive <GUID>` switches it. No admin required to switch the current user's scheme.
 - **Windows registry (UserGpuPreferences)** — `HKCU\Software\Microsoft\DirectX\UserGpuPreferences` stores per-app GPU preference (Power Saving / High Performance). Readable and writable from Python via `winreg` without admin. Windows-level GPU assignment that can override NVIDIA DRS.
-- **Loaded-module heuristic** — Detecting which GPU a process is using by enumerating its loaded DLLs via `psutil.Process.memory_maps()`. If `nvwgf2um.dll` is loaded → dGPU is in use. Simple, no admin, sufficient for diagnosis.
+- **Loaded-module heuristic** — Inferring GPU assignment from the graphics drivers loaded by a process. On the Laptop, NVIDIA driver modules indicate the dGPU and Intel driver modules indicate the iGPU. A mixed, empty or unreadable driver list leaves the assignment unknown.
 
 ## NVIDIA settings
 
@@ -80,7 +80,7 @@ A personal tool to diagnose and fix game performance problems on a specific lapt
 
 ## Frame cap mechanisms
 
-- **RTSS profile file** — Plain-text INI file at `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<exename>.rtss`. Keys: `FramerateLimit=` (int FPS), `LimitFramerate=` (0/1). RTSS must be restarted (or not running) when the file is written. Adds ~1 frame latency. The lowest-latency universal frame cap.
+- **RTSS profile file** — Plain-text INI file at `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\<game>.exe.cfg`. The `[Framerate]` section stores the cap in `Limit` and `LimitDenominator`. A zero limit disables the cap. RTSS must be restarted (or not running) when the file is written. Adds ~1 frame latency. The lowest-latency universal frame cap.
 - **In-game config (Fortnite)** — `%LOCALAPPDATA%\FortniteGame\Saved\Config\WindowsClient\GameUserSettings.ini`, key `FrameRateLimit=` (float, `0` = unlimited). Editable while game is closed; cloud sync must be off or the file reverts.
 - **In-game config (Hollow Knight)** — Unity PlayerPrefs binary blob at `%USERPROFILE%\AppData\LocalLow\Team Cherry\Hollow Knight\Preferences`. No native frame cap key; vsync is the only engine-level throttle. Use RTSS or NVIDIA Max Frame Rate instead.
 - **In-game config (Forza Horizon 5/6)** — Binary Microsoft Connected Storage blob, not text-editable. Use RTSS or NVIDIA Max Frame Rate for the cap.

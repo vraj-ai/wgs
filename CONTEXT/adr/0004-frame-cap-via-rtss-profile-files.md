@@ -6,11 +6,11 @@
 
 ## Context
 
-Per-game frame caps are required: Fortnite = 300 (external) / 240 (built-in), Forza = balanced, Hollow Knight = capped at refresh to stop the 4000 fps waste. Three mechanisms compete: RTSS `.rtss` profile files (INI), NVIDIA Max Frame Rate (DRS), in-game config files.
+Per-game frame caps are required: Fortnite = 300 (external) / 240 (built-in), Forza = balanced, Hollow Knight = capped at refresh to stop the 4000 fps waste. Three mechanisms compete: RTSS per-application profile files (INI), NVIDIA Max Frame Rate (DRS), in-game config files.
 
 ## Decision
 
-**Use RTSS `.rtss` profile files as the primary frame cap mechanism.** Use NVIDIA Max Frame Rate as the fallback for games that block RTSS injection (e.g. anti-cheat). Use in-game config edits only for Fortnite (where `FrameRateLimit=` in `GameUserSettings.ini` is reliable and lower-latency than any external cap).
+**Use RTSS per-application profile files as the primary frame cap mechanism.** Use NVIDIA Max Frame Rate as the fallback for games that block RTSS injection (e.g. anti-cheat). Use in-game config edits only for Fortnite (where `FrameRateLimit=` in `GameUserSettings.ini` is reliable and lower-latency than any external cap).
 
 ## Alternatives considered
 
@@ -20,6 +20,6 @@ Per-game frame caps are required: Fortnite = 300 (external) / 240 (built-in), Fo
 
 ## Consequences
 
-- Positive: One universal mechanism (RTSS file) covers all games. Lowest latency. Plain-text INI format — trivially written from Python's `configparser`. Per-app profile auto-activates when RTSS detects the matching exe.
+- Positive: One universal mechanism (RTSS file) covers all games. Lowest latency. Only the frame limiter keys need to change in the INI file. Per-app profile auto-activates when RTSS detects the matching exe.
 - Negative: RTSS must not be running when we write the file (it would overwrite on exit) — or we write the file and signal RTSS to reload. `C:\Program Files (x86)\RivaTuner Statistics Server\Profiles\` requires admin write access. The optimizer's `apply` command is already elevated (see ADR 0005), so this is consistent.
-- Neutral: RTSS `.rtss` files are named after the executable (e.g. `FortniteClient-Win64-Shipping.rtss`). We store the exe name in each per-game profile, so the filename is derivable.
+- Neutral: Installed RTSS templates use the full executable name plus `.cfg`, for example `FortniteClient-Win64-Shipping.exe.cfg`. In `[Framerate]`, `Limit=60` and `LimitDenominator=1` request 60 fps. A zero limit disables the cap. WGO retains the older `.rtss` filename only when reverting snapshots created by earlier versions.

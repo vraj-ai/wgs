@@ -11,53 +11,8 @@ learns the commands incrementally.
 from __future__ import annotations
 
 import sys
-from typing import TYPE_CHECKING
 
-from wgo.gpu.nvml import format_gpu_report, get_gpu_state_or_unavailable
-from wgo.sensors.hwinfo import format_sensor_report, read_sensors
-from wgo.system.power import get_battery_state, get_power_plan
-from wgo.system.processes import ProcessInfo, top_consumers, top_memory_consumers
-
-if TYPE_CHECKING:
-    pass
-
-
-def _format_battery() -> str:
-    battery = get_battery_state()
-    if battery is None:
-        return "Battery: unavailable\n"
-    source = "AC power" if battery.power_plugged else "Battery power"
-    return f"Power source: {source}\n  Battery: {battery.percent:.0f}%\n"
-
-
-def _format_power_plan() -> str:
-    plan = get_power_plan()
-    if plan is None:
-        return "Power plan: unavailable\n"
-    return f"Power plan: {plan.name} ({plan.guid})\n"
-
-
-def _format_top_consumers(processes: list[ProcessInfo], label: str) -> str:
-    if not processes:
-        return f"{label}: none found\n"
-    lines = [f"{label}:"]
-    for i, p in enumerate(processes, start=1):
-        cpu = f"{p.cpu_percent:.1f}% CPU"
-        ram = f"{p.rss_mb:.0f} MB"
-        lines.append(f"  {i}. {p.name} (pid {p.pid}) — {cpu} / {ram}")
-    return "\n".join(lines) + "\n"
-
-
-def run_profile() -> int:
-    """In-menu profile handler (reuses the same adapters)."""
-    sys.stdout.write(_format_battery())
-    sys.stdout.write(_format_power_plan())
-    sys.stdout.write(_format_top_consumers(top_consumers(5), "Top 5 CPU consumers"))
-    sys.stdout.write(_format_top_consumers(top_memory_consumers(5), "Top 5 RAM consumers"))
-    sys.stdout.write(format_gpu_report([get_gpu_state_or_unavailable()]))
-    sys.stdout.write(format_sensor_report(read_sensors()))
-    return 0
-
+from wgo.profile import run_profile
 
 _MENU_ITEMS = [
     ("Profile this system now", "wgo profile"),
@@ -97,13 +52,13 @@ def _dispatch(choice: int) -> int:
     elif hint.startswith("wgo apply"):
         sys.stdout.write("Enter game name to apply: ")
         name = input().strip()
-        from wgo.optimization.apply import apply_optimizations  # noqa: PLC0415
+        from wgo.cli import main
 
-        apply_optimizations(name, confirm=True)
+        main(["apply", "--", name])
     elif hint == "wgo revert":
-        from wgo.optimization.revert import revert_last_apply  # noqa: PLC0415
+        from wgo.cli import main
 
-        revert_last_apply()
+        main(["revert"])
     elif hint == "wgo add-game":
         from wgo.add_game import run_add_game  # noqa: PLC0415
 

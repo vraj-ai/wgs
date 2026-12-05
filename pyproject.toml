@@ -42,8 +42,8 @@ dev = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/VrajGupta/windows-games-optimizer"
-Issues = "https://github.com/VrajGupta/windows-games-optimizer/issues"
+Homepage = "https://github.com/vraj-ai/wgs"
+Issues = "https://github.com/vraj-ai/wgs/issues"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/wgo"]

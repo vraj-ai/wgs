@@ -10,6 +10,8 @@ never invoked, so no hardware and no 10 s wait.
 
 from __future__ import annotations
 
+import pytest
+
 from wgo.diagnosis.engine import BottleneckKind, diagnose
 from wgo.profiles import GameProfile
 
@@ -333,6 +335,77 @@ def _unavailable_sample(**overrides):
     )
 
 
+def test_prochot_during_sample_is_explained_even_after_the_cpu_cools() -> None:
+    findings = diagnose(
+        _profile(),
+        _system_state(),
+        _gpu(),
+        _sensors(cpu_temp_c=50.5),
+        live_sample=_sample(any_prochot=True),
+    )
+    thermal = [f for f in findings if f.kind == BottleneckKind.THERMAL]
+    assert len(thermal) == 1
+    assert thermal[0].severity == "critical"
+    assert "PROCHOT" in thermal[0].explanation
+    assert "during the live sample" in thermal[0].explanation
+    assert "is ACTIVE" not in thermal[0].explanation
+    assert "50.5" not in thermal[0].explanation
+
+
+def test_each_sampled_thermal_flag_survives_a_failed_final_hwinfo_read() -> None:
+    from wgo.sensors.hwinfo import SensorSnapshot
+
+    findings = diagnose(
+        _profile(),
+        _system_state(),
+        _gpu(),
+        SensorSnapshot.unavailable(),
+        live_sample=_sample(any_prochot=True, any_bdprochot=True),
+    )
+    thermal = [f.explanation for f in findings if f.kind == BottleneckKind.THERMAL]
+    assert [explanation.split()[0] for explanation in thermal] == ["PROCHOT", "BDPROCHOT"]
+    assert all("during the live sample" in explanation for explanation in thermal)
+    assert all("°C" not in explanation for explanation in thermal)
+
+
+@pytest.mark.parametrize("hwinfo_available, sampled_prochot", [(False, True), (True, False)])
+def test_current_bdprochot_survives_and_counts_once(
+    hwinfo_available: bool, sampled_prochot: bool,
+) -> None:
+    findings = diagnose(
+        _profile(),
+        _system_state(),
+        _gpu(),
+        _sensors(bdprochot=True, vrm_temp_c=93.0),
+        live_sample=_sample(
+            hwinfo_available=hwinfo_available,
+            any_bdprochot=True,
+            any_prochot=sampled_prochot,
+        ),
+    )
+    thermal = [f.explanation for f in findings if f.kind == BottleneckKind.THERMAL]
+    assert len(thermal) == 1
+    assert "BDPROCHOT is ACTIVE" in thermal[0]
+    assert "93.0°C" in thermal[0]
+
+
+def test_only_other_busy_processes_are_reported_as_background_hogs() -> None:
+    profile = GameProfile(name="Fortnite", exe_path=r"C:\Games\FortniteClient.exe")
+    state = _system_state(top_consumers=[
+        _system_state(pid=0, name="System Idle Process", cpu_percent=900),
+        _system_state(pid=123, name="FORTNITECLIENT.EXE", cpu_percent=280),
+        _system_state(pid=42, name="<unknown>", cpu_percent=110),
+        _system_state(pid=555, name="MsMpEng.exe", cpu_percent=65),
+    ])
+    findings = diagnose(profile, state, _gpu(), _sensors(), game_pid=42)
+    hogs = [f for f in findings if f.kind == BottleneckKind.BACKGROUND_HOG]
+    assert len(hogs) == 1
+    assert "MsMpEng.exe" in hogs[0].explanation
+    advice = " ".join(hogs[0].recommended_changes).casefold()
+    assert "task manager" in advice
+    assert all(action not in advice for action in ["close", "priority", "startup", "disable"])
+
+
 def test_symptom_enum_exposes_the_four_documented_symptoms() -> None:
     """Slice 16 drives the CLI picker off these — the values are the CLI spellings."""
     from wgo.diagnosis.engine import Symptom
@@ -380,6 +453,33 @@ def test_wrong_gpu_recommends_the_safe_fix_gpu_preference_change() -> None:
     recommendations = " ".join(wrong.recommended_changes).lower()
     assert "gpu preference" in recommendations
     assert "high-performance" in recommendations
+
+
+def test_apply_recommendations_preserve_the_exact_powershell_game_argument() -> None:
+    profile = _profile("-King's Quest")
+    findings = diagnose(
+        profile, _system_state(power_plan_name="Balanced"), _gpu(), _sensors(),
+        live_sample=_sample(), process_gpu="igpu",
+    )
+    commands = [
+        suggestion for finding in findings for suggestion in finding.recommended_changes
+        if "wgo apply" in suggestion
+    ]
+    assert len(commands) == 3
+    assert all("wgo apply -- '-King''s Quest'" in suggestion for suggestion in commands)
+
+
+def test_quoted_game_title_preserves_native_windows_argv() -> None:
+    from subprocess import list2cmdline
+
+    from wgo.cli_text import game_command
+
+    name = 'Quest "Reborn"'
+    command = game_command("apply", name)
+    prefix = "Start-Process wgo -NoNewWindow -Wait -ArgumentList "
+    assert command.startswith(prefix)
+    arguments = command.removeprefix(prefix).strip("'")
+    assert arguments == list2cmdline(["apply", "--", name])
 
 
 def test_wrong_gpu_not_flagged_when_process_runs_on_dgpu() -> None:
@@ -433,6 +533,7 @@ def test_vsync_flagged_for_uncapped_game_under_wasted_power() -> None:
     )
     vsync = [f for f in findings if f.kind == BottleneckKind.VSYNC]
     assert len(vsync) == 1
+    assert "check your in-game fps" in vsync[0].explanation.lower()
     recommendations = " ".join(vsync[0].recommended_changes).lower()
     assert "rtss" in recommendations
     assert "refresh" in recommendations
@@ -703,8 +804,49 @@ def test_existing_findings_survive_the_new_arguments() -> None:
     assert BottleneckKind.BACKGROUND_HOG in kinds
 
 
-def test_unavailable_gpu_still_short_circuits_with_the_new_arguments() -> None:
-    """INV-FAIL-NVML: no GPU telemetry ⇒ one info finding, no WRONG_GPU/VSYNC noise."""
+def test_unavailable_gpu_preserves_independent_findings() -> None:
+    from wgo.gpu.nvml import GpuState
+
+    state = _system_state(
+        on_battery=True,
+        top_consumers=[_system_state(name="Other.exe", cpu_percent=30.0)],
+    )
+    findings = diagnose(
+        _profile(),
+        state,
+        GpuState.unavailable(),
+        _sensors(bdprochot=True),
+        top_thread_pct=99.0,
+        live_sample=_unavailable_sample(),
+        process_gpu="igpu",
+    )
+    assert {f.kind for f in findings if f.severity != "info"} == {
+        BottleneckKind.POWER,
+        BottleneckKind.BACKGROUND_HOG,
+        BottleneckKind.THERMAL,
+    }
+    assert any("GPU telemetry unavailable" in f.explanation for f in findings)
+
+
+def test_observed_gpu_window_survives_a_failed_final_nvml_read() -> None:
+    from wgo.gpu.nvml import GpuState
+
+    findings = diagnose(
+        _profile(),
+        _system_state(),
+        GpuState.unavailable(),
+        _sensors(),
+        live_sample=_sample(gpu_util_avg=45.0, peak_cpu_thread_pct=98.0),
+        process_gpu="igpu",
+    )
+    assert {(f.kind, f.severity) for f in findings} == {
+        (BottleneckKind.CPU, "warning"),
+        (BottleneckKind.WRONG_GPU, "critical"),
+    }
+    assert all("unavailable" not in f.explanation for f in findings)
+
+
+def test_unavailable_gpu_reports_unavailability_without_gpu_findings() -> None:
     from wgo.diagnosis.engine import Symptom
     from wgo.gpu.nvml import GpuState
 

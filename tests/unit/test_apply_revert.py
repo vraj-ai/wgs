@@ -316,7 +316,7 @@ def _wire_apply(
     answers: str = "y",
 ) -> _Adapters:
     """Mock all four adapters + elevation on `wgo.optimization.apply`."""
-    from wgo.gpu.nvapi import DrsResult
+    from wgo.gpu.nvapi import DrsResult, DrsSettingState
     from wgo.system.power import PowerPlan
 
     rec = _Adapters()
@@ -354,7 +354,9 @@ def _wire_apply(
 
     def _read_drs(exe: str, sid: str) -> object:
         _log("read_drs", exe, sid)
-        return 0
+        return DrsSettingState(
+            status="explicit", value=0, location="CurrentProfile", setting_type="Integer"
+        )
 
     monkeypatch.setattr("wgo.optimization.apply.read_drs_setting", _read_drs)
 
@@ -425,19 +427,35 @@ def _wire_revert(monkeypatch: pytest.MonkeyPatch) -> _Adapters:
         or DrsResult(success=True, message="ok"),
     )
     monkeypatch.setattr(
-        "wgo.optimization.revert.set_windows_gpu_preference",
-        lambda exe, pref: _log("write_registry", exe, pref),
+        "wgo.optimization.revert.write_windows_gpu_preference_payload",
+        lambda exe, payload: _log("write_registry", exe, payload),
+    )
+    monkeypatch.setattr(
+        "wgo.optimization.revert.delete_drs_setting",
+        lambda exe, sid: _log("delete_drs", exe, sid)
+        or DrsResult(success=True, message="ok"),
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.delete_windows_gpu_preference",
         lambda exe: _log("delete_registry", exe) or True,
     )
     monkeypatch.setattr(
-        "wgo.optimization.revert.write_rtss_profile",
+        "wgo.optimization.revert.write_rtss_profile_bytes",
+        lambda exe_name, content, profiles_dir: _log(
+            "write_rtss_bytes", exe_name, content, profiles_dir
+        )
+        or "path",
+    )
+    monkeypatch.setattr(
+        "wgo.optimization.revert.write_legacy_rtss_profile",
         lambda exe_name, fps_limit, profiles_dir: _log(
             "write_rtss", exe_name, fps_limit, profiles_dir
         )
         or "path",
+    )
+    monkeypatch.setattr(
+        "wgo.optimization.revert.delete_legacy_rtss_profile",
+        lambda exe, profiles_dir: _log("delete_legacy_rtss", exe, profiles_dir) or True,
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.delete_rtss_profile",
@@ -547,9 +565,9 @@ def test_interrupt_after_step_two_still_leaves_a_revertable_snapshot(
     result = revert_last_apply()
     assert result.success, result.message
     assert [c[0] for c in rev.calls] == [
-        "set_power_plan",
-        "write_drs",
         "delete_registry",
+        "write_drs",
+        "set_power_plan",
     ]
     assert "delete_rtss" not in [c[0] for c in rev.calls]
 
@@ -856,7 +874,7 @@ def test_revert_restores_all_four_types_from_previous_values(
                 "type": "drs",
                 "key": PMM_SETTING,
                 "target": EXE_NAME,
-                "before": {"value": 0},
+                "before": {"state": "explicit", "value": 0},
                 "after": {"value": 1},
             },
             {
@@ -870,7 +888,7 @@ def test_revert_restores_all_four_types_from_previous_values(
                 "type": "rtss_frame_cap",
                 "key": "framerate_limit",
                 "target": EXE_NAME,
-                "before": {"exists": True, "framerate_limit": 60, "limit_enabled": True},
+                "before": {"exists": True, "layout": "native", "content_base64": "W0ZyYW1lcmF0ZV0KTGltaXQ9NjAK"},
                 "after": {"exists": True, "framerate_limit": 141, "limit_enabled": True},
             },
         ],
@@ -886,10 +904,10 @@ def test_revert_restores_all_four_types_from_previous_values(
 
     assert result.success, result.message
     assert rec.calls == [
-        ("set_power_plan", "balanced-guid"),
+        ("write_rtss_bytes", EXE_NAME, b"[Framerate]\nLimit=60\n", RTSS_PROFILES_DIR),
+        ("write_registry", EXE_PATH, "GpuPreference=1;"),
         ("write_drs", EXE_NAME, PMM_SETTING, 0),
-        ("write_registry", EXE_PATH, "power-saving"),
-        ("write_rtss", EXE_NAME, 60, RTSS_PROFILES_DIR),
+        ("set_power_plan", "balanced-guid"),
     ]
     assert len(result.restored) == 4
 
@@ -945,7 +963,7 @@ def test_revert_of_a_freshly_created_setting_removes_it(
                 "type": "rtss_frame_cap",
                 "key": "framerate_limit",
                 "target": EXE_NAME,
-                "before": {"exists": False},
+                "before": {"exists": False, "layout": "native"},
                 "after": {"exists": True, "framerate_limit": 141, "limit_enabled": True},
             },
         ],
@@ -960,7 +978,7 @@ def test_revert_of_a_freshly_created_setting_removes_it(
     result = revert_last_apply()
 
     assert result.success, result.message
-    assert [c[0] for c in rec.calls] == ["delete_registry", "delete_rtss"]
+    assert [c[0] for c in rec.calls] == ["delete_rtss", "delete_registry"]
     assert ("delete_registry", EXE_PATH) in rec.calls
 
 
@@ -991,5 +1009,6 @@ def test_revert_tolerates_a_malformed_change_entry(
 
     result = revert_last_apply()
 
-    assert result.success
+    assert not result.success
+    assert len(result.failed) == 2
     assert [c[0] for c in rec.calls] == ["set_power_plan"]

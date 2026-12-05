@@ -11,6 +11,55 @@ import pytest
 from wgo.cli import main
 
 
+@pytest.mark.parametrize("command", ["profile", "diagnose"])
+def test_one_shot_commands_measure_cpu_over_a_shared_interval(command, tmp_path, monkeypatch, capsys):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from wgo import config, profile
+    from wgo.diagnosis import reporter
+    from wgo.profiles import GameProfile, save_profiles
+    from wgo.system import processes
+
+    elapsed = 0.0
+    baseline = None
+
+    def sleep(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+
+    def read_cpu():
+        nonlocal baseline
+        value = 73.0 if baseline is not None and elapsed - baseline >= 0.1 else 0.0
+        baseline = elapsed
+        return value
+
+    proc = SimpleNamespace(
+        pid=41, info={"name": "busy.exe"}, cpu_percent=read_cpu,
+        memory_info=lambda: SimpleNamespace(rss=10_000), oneshot=nullcontext,
+    )
+    monkeypatch.setattr(processes.time, "sleep", sleep)
+    monkeypatch.setattr(processes.psutil, "process_iter", lambda attrs: [proc])
+    handle = SimpleNamespace(Close=lambda: None)
+    monkeypatch.setattr(processes.win32api, "OpenProcess", lambda *args: handle)
+    for route in (profile, reporter):
+        monkeypatch.setattr(route, "get_battery_state", _fake_battery)
+        monkeypatch.setattr(route, "get_power_plan", _fake_power_plan)
+        monkeypatch.setattr(route, "get_gpu_state_or_unavailable", _fake_gpu_state)
+        monkeypatch.setattr(route, "read_sensors", _fake_sensor_snapshot)
+
+    if command == "profile":
+        assert main(["profile"]) == 0
+        assert "73.0% CPU" in capsys.readouterr().out
+    else:
+        monkeypatch.setattr(config, "WGO_HOME", tmp_path)
+        monkeypatch.setattr(config, "PROFILES_PATH", tmp_path / "profiles.json")
+        monkeypatch.setattr(config, "LOG_DIR", tmp_path / "logs")
+        save_profiles([GameProfile("Stopped", str(tmp_path / "stopped.exe"))])
+        assert main(["diagnose", "Stopped", "--symptom", "stutter"]) == 0
+        assert "busy.exe used 73.0% process CPU" in capsys.readouterr().out
+
+
 def _fake_battery():
     from wgo.system.power import BatteryState
 
@@ -26,7 +75,7 @@ def _fake_power_plan():
     )
 
 
-def _fake_top_consumers(n: int = 5):
+def _fake_top_consumers(*, measure_cpu=False):
     from wgo.system.processes import ProcessInfo
 
     return [
@@ -77,8 +126,7 @@ def test_profile_prints_battery_power_plan_and_top_processes(
     """wgo profile output must include battery, power plan, and top consumers."""
     monkeypatch.setattr("wgo.profile.get_battery_state", _fake_battery)
     monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
-    monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
-    monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
+    monkeypatch.setattr("wgo.profile.list_processes", _fake_top_consumers)
     monkeypatch.setattr("wgo.profile.get_gpu_state_or_unavailable", _fake_gpu_state)
     monkeypatch.setattr("wgo.profile.read_sensors", _fake_sensor_snapshot)
 
@@ -112,8 +160,7 @@ def test_profile_handles_no_battery_gracefully(
     """Desktops or broken batteries must not crash — degrade to 'unavailable'."""
     monkeypatch.setattr("wgo.profile.get_battery_state", lambda: None)
     monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
-    monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
-    monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
+    monkeypatch.setattr("wgo.profile.list_processes", _fake_top_consumers)
     monkeypatch.setattr("wgo.profile.get_gpu_state_or_unavailable", _fake_gpu_state)
     monkeypatch.setattr("wgo.profile.read_sensors", _fake_sensor_snapshot)
 
@@ -133,8 +180,7 @@ def test_profile_degrades_when_gpu_adapter_raises(
     """
     monkeypatch.setattr("wgo.profile.get_battery_state", _fake_battery)
     monkeypatch.setattr("wgo.profile.get_power_plan", _fake_power_plan)
-    monkeypatch.setattr("wgo.profile.top_consumers", _fake_top_consumers)
-    monkeypatch.setattr("wgo.profile.top_memory_consumers", _fake_top_consumers)
+    monkeypatch.setattr("wgo.profile.list_processes", _fake_top_consumers)
 
     def _raising_get_gpu_state():
         raise AttributeError("nvmlDeviceGetMemoryInfo missing on this pynvml")

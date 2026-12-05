@@ -58,7 +58,7 @@ These are non-negotiable. Every issue that touches one restates it; part2's red-
 - **INV-SEC-1**: every read-only command (`profile`, `diagnose`, `list`, `detect`, `setup`) **never triggers UAC**.
 - **INV-SEC-2**: `apply`/`revert` elevate **once** via `ShellExecuteW runas` for the whole batch; the elevated child re-reads profiles from disk.
 - **INV-SEC-3**: the before-snapshot is captured and persisted **before the first mutating call**. (Testable: interrupt apply mid-batch — revert still restores what was changed.)
-- **INV-SEC-4**: apply's blast radius is exactly the four safe-fix types (active power plan, the DRS profile for the game's exe, `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, the game's `.rtss` file). Nothing system-wide beyond the active power plan; no registry writes outside `HKCU`.
+- **INV-SEC-4**: apply's blast radius is exactly the four safe-fix types (active power plan, the DRS profile for the game's exe, `HKCU\Software\Microsoft\DirectX\UserGpuPreferences`, the game's RTSS `.exe.cfg` file). Nothing system-wide beyond the active power plan; no registry writes outside `HKCU`.
 
 ## Implementation Decisions
 
