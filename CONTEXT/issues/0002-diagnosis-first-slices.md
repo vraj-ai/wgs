@@ -14,19 +14,19 @@ Tracer-bullet (vertical) slices for the PRD at `CONTEXT/prd/0002-diagnosis-first
 | 17 | Bundle `NvAPIWrapper.Net.dll` + real DRS write path | AFK | — |
 | 18 | `wgo apply`/`revert` wiring for the full safe-fix set | AFK | 16, 17, 13 |
 
-## Tracker mapping
+## Historical tracker mapping
 
-Linear team `WIN` is the live workflow authority. GitHub issues are the historical import source and become read-only once linked. Fill the Linear column after the one-time import; never recreate the same slice manually through a second path. GitHub issue #16 has a stale copied body, so import its title/link but reconcile its requirements from the Slice 14 section in this file before moving it to `Agent Ready`.
+Slices 12–18 shipped on `main`. The July handoff records the former Linear identifiers. Use [GitHub Issues](https://github.com/vraj-ai/wgs/issues) for current work.
 
-| Slice | Historical GitHub issue | Linear issue | Live readiness |
-|---|---|---|---|
-| 12 | [#13](https://github.com/VrajGupta/windows-games-optimizer/issues/13) | — (completed before migration) | Done |
-| 13 | [#14](https://github.com/VrajGupta/windows-games-optimizer/issues/14) | — (completed before migration) | Done |
-| 14 | [#16](https://github.com/VrajGupta/windows-games-optimizer/issues/16) | Pending OAuth/import | Agent Ready |
-| 15 | [#15](https://github.com/VrajGupta/windows-games-optimizer/issues/15) | Pending OAuth/import | Planned; blocked by Slice 14 |
-| 16 | [#17](https://github.com/VrajGupta/windows-games-optimizer/issues/17) | Pending OAuth/import | Planned; blocked by Slice 15 |
-| 17 | [#18](https://github.com/VrajGupta/windows-games-optimizer/issues/18) | Pending OAuth/import | Agent Ready |
-| 18 | [#19](https://github.com/VrajGupta/windows-games-optimizer/issues/19) | Pending OAuth/import | Planned; blocked by Slices 16 and 17 |
+| Slice | GitHub issue | Historical Linear issue |
+| --- | --- | --- |
+| 12 | [#13](https://github.com/vraj-ai/wgs/issues/13) | — |
+| 13 | [#14](https://github.com/vraj-ai/wgs/issues/14) | — |
+| 14 | [#16](https://github.com/vraj-ai/wgs/issues/16) | WGS-20 |
+| 15 | [#15](https://github.com/vraj-ai/wgs/issues/15) | WGS-19 |
+| 16 | [#17](https://github.com/vraj-ai/wgs/issues/17) | WGS-21 |
+| 17 | [#18](https://github.com/vraj-ai/wgs/issues/18) | WGS-22 |
+| 18 | [#19](https://github.com/vraj-ai/wgs/issues/19) | WGS-23 |
 
 ---
 

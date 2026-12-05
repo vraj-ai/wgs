@@ -14,11 +14,11 @@ Follow `docs/agents/domain.md`. At minimum, read the domain glossary, context ma
 
 ### Issue tracker
 
-Linear team `WIN` is the workflow authority; linked GitHub issues are read-only. See `docs/agents/issue-tracker.md`.
+Use GitHub Issues in `vraj-ai/wgs` for active work. See [the tracker workflow](docs/agents/issue-tracker.md).
 
 ### Triage roles
 
-Pipeline roles map to Linear workflow states, not GitHub stage labels. See `docs/agents/triage-labels.md`.
+Use [the GitHub triage guide](docs/agents/triage-labels.md) when selecting work. Follow [the T3 model routes](docs/agents/model-routing.md) when delegating.
 
 ### Domain docs
 
@@ -35,9 +35,10 @@ pip install -e ".[dev]"
 # Run tests (unit only — integration is auto-skipped)
 pytest
 
-# Run integration tests (real hardware, requires admin)
+# Read the NVIDIA DRS profile on the target laptop
 $env:WGO_RUN_INTEGRATION = "1"
-pytest -m integration
+python -m pytest -m requires_nvidia
+Remove-Item Env:WGO_RUN_INTEGRATION
 
 # Lint + format
 ruff check .
@@ -49,7 +50,7 @@ mypy src/wgo
 # Run the tool
 wgo --version
 wgo --help
-wgo profile            # once Slice 2 is merged
+wgo profile
 ```
 
 ## Conventions
@@ -61,14 +62,16 @@ wgo profile            # once Slice 2 is merged
 - **One test → one implementation cycle.** Don't write all tests first then all impl. Tracer-bullet vertical slices.
 - **Read-only commands never elevate.** Mutating commands (`apply`, `revert`, `set`) call `ensure_elevated()`. See ADR 0005.
 - **No comments in code unless explicitly asked.** Use clear names and let the type signatures/docstrings do the work.
-- **Commit messages** keep the subject under 72 characters and include a `Refs: WIN-###` trailer for tracked implementation work.
+- **Commit messages** keep the subject under 72 characters and include a `Refs: #N` trailer for tracked implementation work.
 
 ## Delivery
 
-Use a Linear-linked branch and pull request against `main`. Do not push implementation work directly to `main`, mutate synchronized GitHub issues, force-push, or commit secrets. Linear owns workflow state; GitHub provides source control, pull requests, and CI evidence.
+Use `/ship` to take an issue through implementation, verification and independent review on a named branch. Open a pull request against `main` with `Closes #N`. Drive the changed CLI surface using [verify-wgo](.cursor/skills/verify-wgo/SKILL.md). After a user-facing change run `/maintain-verification-skill` to check the feature map. Run `/snapshot` before a pause and `/resume-work` to continue.
+
+Use `/land` to merge after Windows CI passes, an independent reviewer approves the current patch and the user has granted merge authority. Do not push implementation directly to `main`, force-push, or commit secrets.
 
 ## Repo
 
-- GitHub: https://github.com/VrajGupta/windows-games-optimizer (private)
+- GitHub: https://github.com/vraj-ai/wgs
 - Default branch: `main`
-- Working directory: `C:\Users\cryptix\Desktop\Work\Windows Games Optimizer`
+- Run the commands from the root of the current checkout.
