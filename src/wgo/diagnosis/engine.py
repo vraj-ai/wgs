@@ -17,9 +17,8 @@ Slice 15 adds three things without changing the existing call shape:
 * **Symptom ranking** — the same findings, ordered so the ones that explain
   the user's chosen symptom appear first.
 
-All three inputs (`live_sample`, `symptom`, `process_gpu`) are optional
-keyword arguments. Omitting them reproduces the pre-Slice-15 behaviour
-exactly, including finding order, so existing callers are unaffected.
+All three inputs (`live_sample`, `symptom`, `process_gpu`) are optional.
+Without a live sample, the engine evaluates the single readings available.
 """
 
 from __future__ import annotations
@@ -141,6 +140,21 @@ def _effective_top_thread_pct(
     return top_thread_pct
 
 
+def _thermal_observation(
+    flag: str,
+    active_now: bool | None,
+    sampled: bool,
+    temperature_c: float | None,
+    location: str,
+) -> str | None:
+    if active_now:
+        reading = f" ({location}: {temperature_c}°C)" if temperature_c is not None else ""
+        return f"{flag} is ACTIVE{reading}."
+    if sampled:
+        return f"{flag} was active during the live sample."
+    return None
+
+
 def _rank_by_symptom(
     findings: list[Bottleneck], symptom: Symptom | None
 ) -> list[Bottleneck]:
@@ -194,7 +208,9 @@ def diagnose(
     """
     findings: list[Bottleneck] = []
 
-    if not gpu.available:
+    sampled_gpu = live_sample is not None and live_sample.nvml_available
+    gpu_observed = gpu.available or sampled_gpu
+    if not gpu_observed:
         findings.append(
             Bottleneck(
                 kind=BottleneckKind.CPU,
@@ -206,7 +222,6 @@ def diagnose(
                 recommended_changes=["run `wgo setup` to verify dependencies"],
             )
         )
-        return findings
 
     # WRONG_GPU is only claimed on a positive observation. `get_process_gpu`
     # returns "unknown" when the process could not be inspected — most often
@@ -214,14 +229,15 @@ def diagnose(
     # (INV-SEC-1 keeps `wgo diagnose` UAC-free). Treating "unknown" as "igpu"
     # would fire a critical false alarm on the majority of real runs, so a
     # failure to observe produces no finding at all.
-    if process_gpu.strip().lower() == "igpu":
+    if gpu_observed and process_gpu.strip().lower() == "igpu":
+        discrete_gpu = gpu.name if gpu.available else "discrete GPU"
         findings.append(
             Bottleneck(
                 kind=BottleneckKind.WRONG_GPU,
                 severity="critical",
                 explanation=(
                     f"{profile.name} is rendering on the integrated GPU, not "
-                    f"the {gpu.name}. The iGPU is a fraction of the dGPU's "
+                    f"the {discrete_gpu}. The iGPU is a fraction of the dGPU's "
                     "power, so this caps frame rate hard no matter what else "
                     "is tuned. On hybrid laptops Windows picks the iGPU "
                     "whenever the game has no explicit GPU preference."
@@ -241,16 +257,24 @@ def diagnose(
             )
         )
 
-    if sensors.available and sensors.prochot:
+    thermal_sample = (
+        live_sample if live_sample is not None and live_sample.hwinfo_available else None
+    )
+    prochot = _thermal_observation(
+        "PROCHOT",
+        sensors.available and sensors.prochot,
+        thermal_sample is not None and thermal_sample.any_prochot,
+        sensors.cpu_temp_c,
+        "CPU",
+    )
+    if prochot:
         findings.append(
             Bottleneck(
                 kind=BottleneckKind.THERMAL,
                 severity="critical",
                 explanation=(
-                    f"PROCHOT is ACTIVE — CPU is thermal throttling "
-                    f"(CPU temp: {sensors.cpu_temp_c}°C). The CPU reduces "
-                    "clock speed to stay under its thermal limit, starving "
-                    "the GPU of frames to render."
+                    f"{prochot} The CPU reduces its clock speed at its thermal "
+                    "limit, which can leave the GPU waiting for frames."
                 ),
                 recommended_changes=[
                     "clean laptop fans / repaste (long-term fix)",
@@ -259,16 +283,21 @@ def diagnose(
                 ],
             )
         )
-    elif sensors.available and sensors.bdprochot:
+    bdprochot = _thermal_observation(
+        "BDPROCHOT",
+        sensors.available and sensors.bdprochot,
+        thermal_sample is not None and thermal_sample.any_bdprochot,
+        sensors.vrm_temp_c,
+        "VRM",
+    )
+    if bdprochot and (not prochot or thermal_sample is not None):
         findings.append(
             Bottleneck(
                 kind=BottleneckKind.THERMAL,
                 severity="critical",
                 explanation=(
-                    "BDPROCHOT is ACTIVE — an external sensor (often the VRM "
-                    f"at {sensors.vrm_temp_c}°C) is forcing CPU throttling. "
-                    "This is the most common cause of low GPU utilization on "
-                    "gaming laptops under sustained load."
+                    f"{bdprochot} An external component, often the voltage "
+                    "regulator, can use this signal to throttle the CPU under load."
                 ),
                 recommended_changes=[
                     "undervolt the CPU (long-term, via MSI Afterburner or Throttlestop)",
@@ -317,7 +346,6 @@ def diagnose(
     # pegging the GPU is rendering frames past the monitor's refresh rate:
     # they cost full power and heat and are never displayed.
     gpu_util = _effective_gpu_util(gpu, live_sample)
-    sampled_gpu = live_sample is not None and live_sample.nvml_available
     if sampled_gpu and profile.frame_cap is None and gpu_util >= GPU_PEGGED_PCT:
         wasted_power = symptom is Symptom.WASTED_POWER
         explanation = (
@@ -352,7 +380,7 @@ def diagnose(
         )
 
     effective_thread_pct = _effective_top_thread_pct(top_thread_pct, live_sample)
-    if effective_thread_pct > 90.0 and gpu_util < 70.0:
+    if gpu_observed and effective_thread_pct > 90.0 and gpu_util < 70.0:
         findings.append(
             Bottleneck(
                 kind=BottleneckKind.CPU,

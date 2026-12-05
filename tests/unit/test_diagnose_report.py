@@ -729,12 +729,20 @@ def test_gpu_telemetry_down_still_writes_a_report(
 ) -> None:
     """INV-FAIL-NVML: the report states GPU telemetry is unavailable, no crash."""
     env.running_pid = 4242
+    env.sample = _sample(
+        nvml_available=False,
+        gpu_util_min=-1.0,
+        gpu_util_avg=-1.0,
+        gpu_util_max=-1.0,
+        gpu_power_avg_w=-1.0,
+    )
     monkeypatch.setattr(reporter, "get_gpu_state_or_unavailable", lambda: _gpu_state(False))
     _feed_stdin(monkeypatch, ["1"])
 
     assert reporter.run_diagnose(GAME.name) == 0
     text = _only_report(env.logs).read_text(encoding="utf-8")
-    assert "unavailable" in text.lower()
+    assert "GPU telemetry unavailable" in text
+    assert "[THERMAL]" in text
 
 
 def test_no_battery_and_no_power_plan_do_not_crash(

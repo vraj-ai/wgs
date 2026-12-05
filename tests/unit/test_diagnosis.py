@@ -10,6 +10,8 @@ never invoked, so no hardware and no 10 s wait.
 
 from __future__ import annotations
 
+import pytest
+
 from wgo.diagnosis.engine import BottleneckKind, diagnose
 from wgo.profiles import GameProfile
 
@@ -331,6 +333,60 @@ def _unavailable_sample(**overrides):
         psutil_available=False,
         **overrides,
     )
+
+
+def test_prochot_during_sample_is_explained_even_after_the_cpu_cools() -> None:
+    findings = diagnose(
+        _profile(),
+        _system_state(),
+        _gpu(),
+        _sensors(cpu_temp_c=50.5),
+        live_sample=_sample(any_prochot=True),
+    )
+    thermal = [f for f in findings if f.kind == BottleneckKind.THERMAL]
+    assert len(thermal) == 1
+    assert thermal[0].severity == "critical"
+    assert "PROCHOT" in thermal[0].explanation
+    assert "during the live sample" in thermal[0].explanation
+    assert "is ACTIVE" not in thermal[0].explanation
+    assert "50.5" not in thermal[0].explanation
+
+
+def test_each_sampled_thermal_flag_survives_a_failed_final_hwinfo_read() -> None:
+    from wgo.sensors.hwinfo import SensorSnapshot
+
+    findings = diagnose(
+        _profile(),
+        _system_state(),
+        _gpu(),
+        SensorSnapshot.unavailable(),
+        live_sample=_sample(any_prochot=True, any_bdprochot=True),
+    )
+    thermal = [f.explanation for f in findings if f.kind == BottleneckKind.THERMAL]
+    assert [explanation.split()[0] for explanation in thermal] == ["PROCHOT", "BDPROCHOT"]
+    assert all("during the live sample" in explanation for explanation in thermal)
+    assert all("°C" not in explanation for explanation in thermal)
+
+
+@pytest.mark.parametrize("hwinfo_available, sampled_prochot", [(False, True), (True, False)])
+def test_current_bdprochot_survives_and_counts_once(
+    hwinfo_available: bool, sampled_prochot: bool,
+) -> None:
+    findings = diagnose(
+        _profile(),
+        _system_state(),
+        _gpu(),
+        _sensors(bdprochot=True, vrm_temp_c=93.0),
+        live_sample=_sample(
+            hwinfo_available=hwinfo_available,
+            any_bdprochot=True,
+            any_prochot=sampled_prochot,
+        ),
+    )
+    thermal = [f.explanation for f in findings if f.kind == BottleneckKind.THERMAL]
+    assert len(thermal) == 1
+    assert "BDPROCHOT is ACTIVE" in thermal[0]
+    assert "93.0°C" in thermal[0]
 
 
 def test_symptom_enum_exposes_the_four_documented_symptoms() -> None:
@@ -703,8 +759,49 @@ def test_existing_findings_survive_the_new_arguments() -> None:
     assert BottleneckKind.BACKGROUND_HOG in kinds
 
 
-def test_unavailable_gpu_still_short_circuits_with_the_new_arguments() -> None:
-    """INV-FAIL-NVML: no GPU telemetry ⇒ one info finding, no WRONG_GPU/VSYNC noise."""
+def test_unavailable_gpu_preserves_independent_findings() -> None:
+    from wgo.gpu.nvml import GpuState
+
+    state = _system_state(
+        on_battery=True,
+        top_consumers=[_system_state(name="Other.exe", cpu_percent=30.0)],
+    )
+    findings = diagnose(
+        _profile(),
+        state,
+        GpuState.unavailable(),
+        _sensors(bdprochot=True),
+        top_thread_pct=99.0,
+        live_sample=_unavailable_sample(),
+        process_gpu="igpu",
+    )
+    assert {f.kind for f in findings if f.severity != "info"} == {
+        BottleneckKind.POWER,
+        BottleneckKind.BACKGROUND_HOG,
+        BottleneckKind.THERMAL,
+    }
+    assert any("GPU telemetry unavailable" in f.explanation for f in findings)
+
+
+def test_observed_gpu_window_survives_a_failed_final_nvml_read() -> None:
+    from wgo.gpu.nvml import GpuState
+
+    findings = diagnose(
+        _profile(),
+        _system_state(),
+        GpuState.unavailable(),
+        _sensors(),
+        live_sample=_sample(gpu_util_avg=45.0, peak_cpu_thread_pct=98.0),
+        process_gpu="igpu",
+    )
+    assert {(f.kind, f.severity) for f in findings} == {
+        (BottleneckKind.CPU, "warning"),
+        (BottleneckKind.WRONG_GPU, "critical"),
+    }
+    assert all("unavailable" not in f.explanation for f in findings)
+
+
+def test_unavailable_gpu_reports_unavailability_without_gpu_findings() -> None:
     from wgo.diagnosis.engine import Symptom
     from wgo.gpu.nvml import GpuState
 
