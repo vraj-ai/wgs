@@ -37,6 +37,6 @@ python -m ruff check .
 python -m mypy src/wgo
 ```
 
-The read-only NVIDIA driver-settings smoke test is opt-in on the target laptop. The project verification skill drives the installed CLI with isolated profiles and records its output. See [verify-wgo](.cursor/skills/verify-wgo/SKILL.md).
+The read-only NVIDIA driver-settings smoke test is opt-in on the target laptop.
 
-Product requirements, decisions and historical handoffs live in [CONTEXT](CONTEXT/INDEX.md). New work is tracked in [GitHub Issues](https://github.com/vraj-ai/wgs/issues). For the delivery workflow and model routes, see [AGENTS.md](AGENTS.md).
+New work is tracked in [GitHub Issues](https://github.com/vraj-ai/wgs/issues). For agent rules, see [AGENTS.md](AGENTS.md).

@@ -36,8 +36,7 @@ def _format_power_plan() -> str:
     plan = get_power_plan()
     if plan is None:
         return (
-            "Power plan: unavailable\n"
-            "  — powercfg could not be read. Is this a Windows machine?\n"
+            "Power plan: unavailable\n  — powercfg could not be read. Is this a Windows machine?\n"
         )
     return (
         f"Power plan: {plan.name} ({plan.guid})\n"
@@ -51,11 +50,7 @@ def _format_top_consumers(processes: list[ProcessInfo], label: str, value_attr: 
         return f"{label}: none found\n"
     lines = [f"{label}:"]
     for i, p in enumerate(processes, start=1):
-        value_str = (
-            f"{p.cpu_percent:.1f}% CPU"
-            if value_attr == "cpu"
-            else f"{p.rss_mb:.0f} MB RAM"
-        )
+        value_str = f"{p.cpu_percent:.1f}% CPU" if value_attr == "cpu" else f"{p.rss_mb:.0f} MB RAM"
         lines.append(f"  {i}. {p.name} (pid {p.pid}) — {value_str}")
     lines.append("  — shows processes Windows allows this session to inspect.\n")
     return "\n".join(lines) + "\n"

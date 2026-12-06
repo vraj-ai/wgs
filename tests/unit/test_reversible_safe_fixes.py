@@ -476,6 +476,8 @@ def test_nvidia_frame_cap_fallback_is_skipped_when_prior_state_cannot_be_proven(
     err = capsys.readouterr().err
     assert "NVIDIA" in err
     assert "cannot prove" in err
+    assert result.snapshot_path is None
+    assert not (wgo_home / "last_apply_snapshot.json").exists()
 
 
 def test_nvidia_frame_cap_fallback_records_inherited_before_state(
@@ -546,7 +548,9 @@ def test_revert_deletes_drs_override_for_inherited_or_absent_before_state(
     assert len(result.restored) == 2
 
 
-def test_revert_restores_explicit_drs_value(wgo_home: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_revert_restores_explicit_drs_value(
+    wgo_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     calls: list[tuple[str, str, object]] = []
     monkeypatch.setattr("wgo.optimization.revert.is_elevated", lambda: True)
     monkeypatch.setattr(
@@ -803,8 +807,10 @@ def test_legacy_rtss_numeric_snapshot_is_best_effort_and_preserves_current_file_
     assert calls == [(EXE_NAME, 60, RTSS_PROFILES_DIR)]
     assert "exact bytes" in capsys.readouterr().err
 
+
 def test_locked_rtss_profile_does_not_prevent_later_restores(
-    wgo_home: Path, monkeypatch: pytest.MonkeyPatch,
+    wgo_home: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from wgo.optimization import revert
 
@@ -815,10 +821,17 @@ def test_locked_rtss_profile_does_not_prevent_later_restores(
     monkeypatch.setattr(revert, "is_elevated", lambda: True)
     monkeypatch.setattr(revert, "delete_rtss_profile", locked)
     monkeypatch.setattr(revert, "set_power_plan", lambda guid: plans.append(guid) or True)
-    _write_snapshot(wgo_home, [
-        {"type": "power_plan", "before": {"guid": "original"}},
-        {"type": "rtss_frame_cap", "target": EXE_NAME, "before": {"layout": "native", "exists": False}},
-    ])
+    _write_snapshot(
+        wgo_home,
+        [
+            {"type": "power_plan", "before": {"guid": "original"}},
+            {
+                "type": "rtss_frame_cap",
+                "target": EXE_NAME,
+                "before": {"layout": "native", "exists": False},
+            },
+        ],
+    )
 
     result = revert.revert_last_apply()
 

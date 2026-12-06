@@ -12,7 +12,9 @@ from wgo.cli import main
 
 
 @pytest.mark.parametrize("command", ["profile", "diagnose"])
-def test_one_shot_commands_measure_cpu_over_a_shared_interval(command, tmp_path, monkeypatch, capsys):
+def test_one_shot_commands_measure_cpu_over_a_shared_interval(
+    command, tmp_path, monkeypatch, capsys
+):
     from contextlib import nullcontext
     from types import SimpleNamespace
 
@@ -35,8 +37,11 @@ def test_one_shot_commands_measure_cpu_over_a_shared_interval(command, tmp_path,
         return value
 
     proc = SimpleNamespace(
-        pid=41, info={"name": "busy.exe"}, cpu_percent=read_cpu,
-        memory_info=lambda: SimpleNamespace(rss=10_000), oneshot=nullcontext,
+        pid=41,
+        info={"name": "busy.exe"},
+        cpu_percent=read_cpu,
+        memory_info=lambda: SimpleNamespace(rss=10_000),
+        oneshot=nullcontext,
     )
     monkeypatch.setattr(processes.time, "sleep", sleep)
     monkeypatch.setattr(processes.psutil, "process_iter", lambda attrs: [proc])

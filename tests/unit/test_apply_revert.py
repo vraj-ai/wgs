@@ -142,9 +142,7 @@ def test_revert_restores_power_plan(
             }
         ],
     }
-    (wgo_home / "last_apply_snapshot.json").write_text(
-        json.dumps(snapshot), encoding="utf-8"
-    )
+    (wgo_home / "last_apply_snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
     restored: list[str] = []
     monkeypatch.setattr("wgo.optimization.revert.is_elevated", lambda: True)
     monkeypatch.setattr(
@@ -299,9 +297,7 @@ class _Adapters:
         for call, entries in self.snapshot_at:
             if predicate(call):
                 return entries
-        raise AssertionError(
-            f"no mutating call matched; saw {[c for c, _ in self.snapshot_at]}"
-        )
+        raise AssertionError(f"no mutating call matched; saw {[c for c, _ in self.snapshot_at]}")
 
 
 def _wire_apply(
@@ -423,8 +419,9 @@ def _wire_revert(monkeypatch: pytest.MonkeyPatch) -> _Adapters:
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.write_drs_setting",
-        lambda exe, sid, value: _log("write_drs", exe, sid, value)
-        or DrsResult(success=True, message="ok"),
+        lambda exe, sid, value: (
+            _log("write_drs", exe, sid, value) or DrsResult(success=True, message="ok")
+        ),
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.write_windows_gpu_preference_payload",
@@ -432,8 +429,7 @@ def _wire_revert(monkeypatch: pytest.MonkeyPatch) -> _Adapters:
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.delete_drs_setting",
-        lambda exe, sid: _log("delete_drs", exe, sid)
-        or DrsResult(success=True, message="ok"),
+        lambda exe, sid: _log("delete_drs", exe, sid) or DrsResult(success=True, message="ok"),
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.delete_windows_gpu_preference",
@@ -441,17 +437,15 @@ def _wire_revert(monkeypatch: pytest.MonkeyPatch) -> _Adapters:
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.write_rtss_profile_bytes",
-        lambda exe_name, content, profiles_dir: _log(
-            "write_rtss_bytes", exe_name, content, profiles_dir
-        )
-        or "path",
+        lambda exe_name, content, profiles_dir: (
+            _log("write_rtss_bytes", exe_name, content, profiles_dir) or "path"
+        ),
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.write_legacy_rtss_profile",
-        lambda exe_name, fps_limit, profiles_dir: _log(
-            "write_rtss", exe_name, fps_limit, profiles_dir
-        )
-        or "path",
+        lambda exe_name, fps_limit, profiles_dir: (
+            _log("write_rtss", exe_name, fps_limit, profiles_dir) or "path"
+        ),
     )
     monkeypatch.setattr(
         "wgo.optimization.revert.delete_legacy_rtss_profile",
@@ -469,9 +463,7 @@ def test_apply_iterates_all_four_safe_fixes_in_adr_order(
 ) -> None:
     """ADR 0006 order: power plan -> DRS -> registry GPU preference -> RTSS."""
     monkeypatch.setattr("wgo.optimization.apply.get_game", lambda n: _full_profile(n))
-    rec = _wire_apply(
-        monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y,y"
-    )
+    rec = _wire_apply(monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y,y")
 
     from wgo.optimization.apply import RTSS_PROFILES_DIR, apply_optimizations
 
@@ -577,9 +569,7 @@ def test_apply_blast_radius_is_only_the_four_documented_targets(
 ) -> None:
     """INV-SEC-4: nothing is written outside the four documented targets."""
     monkeypatch.setattr("wgo.optimization.apply.get_game", lambda n: _full_profile(n))
-    rec = _wire_apply(
-        monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y,y"
-    )
+    rec = _wire_apply(monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y,y")
 
     from wgo.gpu.assignment import USER_GPU_PREFERENCES_SUBKEY
     from wgo.optimization.apply import apply_optimizations
@@ -611,9 +601,7 @@ def test_risky_fixes_are_surfaced_but_never_executed(
 ) -> None:
     """ADR 0006: risky recommendations are advice only — zero extra mutations."""
     monkeypatch.setattr("wgo.optimization.apply.get_game", lambda n: _full_profile(n))
-    rec = _wire_apply(
-        monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y,y"
-    )
+    rec = _wire_apply(monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y,y")
 
     from wgo.optimization.apply import apply_optimizations
 
@@ -650,21 +638,61 @@ def test_rtss_write_failure_falls_back_to_nvidia_max_frame_rate(
 
     from wgo.optimization.apply import apply_optimizations
 
-    result = apply_optimizations(
-        "Fortnite", confirm=True, findings=[_wrong_gpu_finding()]
-    )
+    result = apply_optimizations("Fortnite", confirm=True, findings=[_wrong_gpu_finding()])
 
     assert result.success, result.message
     assert ("write_drs", EXE_NAME, MAX_FRAME_RATE, 141) in rec.mutations
     # INV-SEC-3 holds for the fallback too: the Max Frame Rate before-value is
     # already ON DISK at the instant the fallback write fires. Checking file
     # existence here would prove nothing — step 1 created the file long before.
-    entries = rec.snapshot_when(
-        lambda c: c[0] == "write_drs" and c[2] == MAX_FRAME_RATE
-    )
+    entries = rec.snapshot_when(lambda c: c[0] == "write_drs" and c[2] == MAX_FRAME_RATE)
     assert ("drs", MAX_FRAME_RATE) in entries, (
         f"fallback mutated before its before-value was persisted; on disk: {entries}"
     )
+
+
+@pytest.mark.parametrize("apply_gpu_preference", [False, True])
+def test_failed_frame_cap_preserves_the_last_revertible_change(
+    wgo_home: Path, monkeypatch: pytest.MonkeyPatch, apply_gpu_preference: bool
+) -> None:
+    from wgo.gpu.nvapi import DrsSettingState
+    from wgo.optimization.apply import apply_optimizations
+    from wgo.optimization.revert import revert_last_apply
+
+    snapshot_path = wgo_home / "last_apply_snapshot.json"
+    monkeypatch.setattr("wgo.optimization.apply.get_game", _fake_profile)
+    _wire_apply(monkeypatch, snapshot_path)
+    assert apply_optimizations("First game", confirm=False).success
+    original = snapshot_path.read_bytes()
+
+    profile = _full_profile("Second game", power_plan=None, nvidia_settings={})
+    monkeypatch.setattr("wgo.optimization.apply.get_game", lambda name: profile)
+    before = "GpuPreference=1;OtherSetting=7;"
+    rec = _wire_apply(
+        monkeypatch, snapshot_path, registry_before=before, rtss_error=PermissionError()
+    )
+    monkeypatch.setattr(
+        "wgo.optimization.apply.read_drs_setting",
+        lambda *_args: DrsSettingState(status="unavailable"),
+    )
+    findings = [_wrong_gpu_finding()] if apply_gpu_preference else []
+    result = apply_optimizations(profile.name, confirm=False, findings=findings)
+
+    assert result.success == apply_gpu_preference
+    assert "frame_cap (nvidia fallback unsafe)" in result.skipped
+    if apply_gpu_preference:
+        assert rec.mutation_kinds == ["write_registry", "write_rtss"]
+        assert result.snapshot_path == str(snapshot_path)
+        expected_revert = [("write_registry", EXE_PATH, before)]
+    else:
+        assert rec.mutation_kinds == ["write_rtss"]
+        assert snapshot_path.read_bytes() == original
+        assert result.snapshot_path is None
+        expected_revert = [("set_power_plan", "381b4222-f694-41f0-9685-ff5bb260df2e")]
+
+    rev = _wire_revert(monkeypatch)
+    assert revert_last_apply().success
+    assert rev.mutations == expected_revert
 
 
 def test_nvapi_missing_skips_drs_with_a_warning_and_keeps_going(
@@ -681,9 +709,7 @@ def test_nvapi_missing_skips_drs_with_a_warning_and_keeps_going(
 
     from wgo.optimization.apply import apply_optimizations
 
-    result = apply_optimizations(
-        "Fortnite", confirm=True, findings=[_wrong_gpu_finding()]
-    )
+    result = apply_optimizations("Fortnite", confirm=True, findings=[_wrong_gpu_finding()])
 
     assert result.success, result.message
     assert any("drs" in s for s in result.skipped)
@@ -705,9 +731,7 @@ def test_apply_elevates_once_for_the_whole_batch(
 ) -> None:
     """INV-SEC-2: one elevation check for four mutations, not one per step."""
     monkeypatch.setattr("wgo.optimization.apply.get_game", lambda n: _full_profile(n))
-    rec = _wire_apply(
-        monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y,y"
-    )
+    rec = _wire_apply(monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y,y")
 
     from wgo.optimization.apply import apply_optimizations
 
@@ -727,9 +751,7 @@ def test_declining_every_step_writes_nothing_and_leaves_no_snapshot(
 
     from wgo.optimization.apply import apply_optimizations
 
-    result = apply_optimizations(
-        "Fortnite", confirm=True, findings=[_wrong_gpu_finding()]
-    )
+    result = apply_optimizations("Fortnite", confirm=True, findings=[_wrong_gpu_finding()])
 
     assert not result.success
     assert rec.mutations == []
@@ -753,9 +775,7 @@ def test_declined_steps_are_never_snapshotted_and_never_reverted(
 
     from wgo.optimization.apply import apply_optimizations
 
-    result = apply_optimizations(
-        "Fortnite", confirm=True, findings=[_wrong_gpu_finding()]
-    )
+    result = apply_optimizations("Fortnite", confirm=True, findings=[_wrong_gpu_finding()])
 
     assert result.success, result.message
     assert rec.mutation_kinds == ["write_rtss"]
@@ -822,9 +842,7 @@ def test_gpu_preference_is_not_in_the_set_without_a_wrong_gpu_finding(
 ) -> None:
     """No diagnosis said the GPU is wrong ⇒ wgo does not touch the registry."""
     monkeypatch.setattr("wgo.optimization.apply.get_game", lambda n: _full_profile(n))
-    rec = _wire_apply(
-        monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y"
-    )
+    rec = _wire_apply(monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y")
 
     from wgo.optimization.apply import apply_optimizations
 
@@ -842,9 +860,7 @@ def test_malformed_nvidia_setting_is_skipped_not_crashed(
         "wgo.optimization.apply.get_game",
         lambda n: _full_profile(n, nvidia_settings={PMM_SETTING: ["not", "scalar"]}),
     )
-    rec = _wire_apply(
-        monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y"
-    )
+    rec = _wire_apply(monkeypatch, wgo_home / "last_apply_snapshot.json", answers="y,y,y")
 
     from wgo.optimization.apply import apply_optimizations
 
@@ -888,14 +904,16 @@ def test_revert_restores_all_four_types_from_previous_values(
                 "type": "rtss_frame_cap",
                 "key": "framerate_limit",
                 "target": EXE_NAME,
-                "before": {"exists": True, "layout": "native", "content_base64": "W0ZyYW1lcmF0ZV0KTGltaXQ9NjAK"},
+                "before": {
+                    "exists": True,
+                    "layout": "native",
+                    "content_base64": "W0ZyYW1lcmF0ZV0KTGltaXQ9NjAK",
+                },
                 "after": {"exists": True, "framerate_limit": 141, "limit_enabled": True},
             },
         ],
     }
-    (wgo_home / "last_apply_snapshot.json").write_text(
-        json.dumps(snapshot), encoding="utf-8"
-    )
+    (wgo_home / "last_apply_snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
     rec = _wire_revert(monkeypatch)
 
     from wgo.optimization.revert import RTSS_PROFILES_DIR, revert_last_apply
@@ -933,9 +951,7 @@ def test_revert_elevates_once(wgo_home: Path, monkeypatch: pytest.MonkeyPatch) -
             },
         ],
     }
-    (wgo_home / "last_apply_snapshot.json").write_text(
-        json.dumps(snapshot), encoding="utf-8"
-    )
+    (wgo_home / "last_apply_snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
     rec = _wire_revert(monkeypatch)
 
     from wgo.optimization.revert import revert_last_apply
@@ -968,9 +984,7 @@ def test_revert_of_a_freshly_created_setting_removes_it(
             },
         ],
     }
-    (wgo_home / "last_apply_snapshot.json").write_text(
-        json.dumps(snapshot), encoding="utf-8"
-    )
+    (wgo_home / "last_apply_snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
     rec = _wire_revert(monkeypatch)
 
     from wgo.optimization.revert import revert_last_apply
@@ -1000,9 +1014,7 @@ def test_revert_tolerates_a_malformed_change_entry(
             },
         ],
     }
-    (wgo_home / "last_apply_snapshot.json").write_text(
-        json.dumps(snapshot), encoding="utf-8"
-    )
+    (wgo_home / "last_apply_snapshot.json").write_text(json.dumps(snapshot), encoding="utf-8")
     rec = _wire_revert(monkeypatch)
 
     from wgo.optimization.revert import revert_last_apply

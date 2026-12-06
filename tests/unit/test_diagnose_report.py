@@ -660,9 +660,7 @@ def test_unobserved_inputs_lists_each_missing_source(env: SimpleNamespace) -> No
     everything = reporter.unobserved_inputs(_sample(), "dgpu", game_running=True)
     assert everything == []
 
-    partial = reporter.unobserved_inputs(
-        _sample(psutil_available=False), "igpu", game_running=True
-    )
+    partial = reporter.unobserved_inputs(_sample(psutil_available=False), "igpu", game_running=True)
     assert len(partial) == 1
     assert "psutil" in partial[0].lower()
 
@@ -700,9 +698,7 @@ def test_unavailable_psutil_never_prints_the_sentinel(
     env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env.running_pid = 4242
-    env.sample = _sample(
-        peak_cpu_thread_pct=-1.0, top_consumer=None, psutil_available=False
-    )
+    env.sample = _sample(peak_cpu_thread_pct=-1.0, top_consumer=None, psutil_available=False)
     _feed_stdin(monkeypatch, ["1"])
 
     assert reporter.run_diagnose(GAME.name) == 0
@@ -711,12 +707,15 @@ def test_unavailable_psutil_never_prints_the_sentinel(
 
 
 def test_failed_core_counters_preserve_process_observations_without_a_cpu_claim(
-    env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch,
+    env: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     env.running_pid = 4242
     env.sample = _sample(gpu_util_avg=15.0, peak_cpu_thread_pct=-1.0)
     monkeypatch.setattr(
-        reporter, "list_processes", lambda **kwargs: [SimpleNamespace(pid=3, name="helper.exe", cpu_percent=900)]
+        reporter,
+        "list_processes",
+        lambda **kwargs: [SimpleNamespace(pid=3, name="helper.exe", cpu_percent=900)],
     )
     assert reporter.run_diagnose(GAME.name, symptom=Symptom.FPS_LOW) == 0
     report = _only_report(env.logs).read_text(encoding="utf-8")
@@ -732,9 +731,7 @@ def test_unavailable_hwinfo_reports_throttling_as_unknown(
     env: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env.running_pid = 4242
-    env.sample = _sample(
-        any_prochot=False, any_bdprochot=False, hwinfo_available=False
-    )
+    env.sample = _sample(any_prochot=False, any_bdprochot=False, hwinfo_available=False)
     _feed_stdin(monkeypatch, ["1"])
 
     assert reporter.run_diagnose(GAME.name) == 0

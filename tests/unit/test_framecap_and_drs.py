@@ -44,9 +44,7 @@ def test_rtss_writer_overwrites_existing(tmp_path: Path) -> None:
 
     from wgo.framecap.rtss import write_rtss_profile
 
-    write_rtss_profile(
-        exe_name="HollowKnight.exe", fps_limit=240, profiles_dir=str(profiles_dir)
-    )
+    write_rtss_profile(exe_name="HollowKnight.exe", fps_limit=240, profiles_dir=str(profiles_dir))
     content = target.read_text(encoding="utf-8")
     assert "Limit=240" in content
     assert "FramerateLimit=4000" in content

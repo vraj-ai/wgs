@@ -119,9 +119,7 @@ def unobserved_inputs(
         if not sample.logical_cpu_available:
             missing.append("peak logical CPU utilization — no measured CPU interval")
         if not sample.hwinfo_available:
-            missing.append(
-                "CPU throttling flags — the HWiNFO Remote Sensor was unreachable"
-            )
+            missing.append("CPU throttling flags — the HWiNFO Remote Sensor was unreachable")
         else:
             if sample.any_prochot is None:
                 missing.append("PROCHOT — HWiNFO supplied no reading")
@@ -130,9 +128,7 @@ def unobserved_inputs(
     return missing
 
 
-def format_findings(
-    findings: list[Bottleneck], unobserved: list[str] | None = None
-) -> str:
+def format_findings(findings: list[Bottleneck], unobserved: list[str] | None = None) -> str:
     if not findings:
         if unobserved:
             lines = [
@@ -226,16 +222,13 @@ def prompt_for_symptom() -> Symptom:
         try:
             raw = input()
         except EOFError:
-            sys.stdout.write(
-                f"\nNo input — defaulting to '{DEFAULT_SYMPTOM.value}'.\n"
-            )
+            sys.stdout.write(f"\nNo input — defaulting to '{DEFAULT_SYMPTOM.value}'.\n")
             return DEFAULT_SYMPTOM
         symptom = parse_symptom(raw)
         if symptom is not None:
             return symptom
         sys.stdout.write(
-            f"'{raw.strip()}' is not a symptom — pick 1-{len(SYMPTOM_CHOICES)} "
-            "or type the name.\n"
+            f"'{raw.strip()}' is not a symptom — pick 1-{len(SYMPTOM_CHOICES)} or type the name.\n"
         )
 
 
@@ -272,13 +265,9 @@ def format_gpu_assignment(process_gpu: str, *, game_running: bool) -> str:
             "check for the wrong-GPU fault."
         )
     if observed == "dgpu":
-        return (
-            "dgpu — the game's loaded graphics driver points to the dedicated NVIDIA GPU."
-        )
+        return "dgpu — the game's loaded graphics driver points to the dedicated NVIDIA GPU."
     if observed == "igpu":
-        return (
-            "igpu — the game's loaded graphics driver points to the integrated Intel GPU."
-        )
+        return "igpu — the game's loaded graphics driver points to the integrated Intel GPU."
     return (
         "unknown — could not identify a single graphics driver vendor. Process "
         "access may also be restricted. The wrong-GPU check is inconclusive."
@@ -313,8 +302,7 @@ def format_live_sample(sample: LiveSample) -> str:
         if sample.top_consumer is not None:
             out += _kv(
                 "Busiest process",
-                f"{sample.top_consumer.name} "
-                f"({sample.top_consumer.peak_cpu_pct:.0f}% peak)",
+                f"{sample.top_consumer.name} ({sample.top_consumer.peak_cpu_pct:.0f}% peak)",
             )
         else:
             out += _kv("Busiest process", "none above the reporting threshold")
@@ -370,8 +358,7 @@ def format_static_checks(
     if consumers:
         metric = "peak CPU" if getattr(system_state, "sampled_processes", False) else "CPU"
         listed = "\n".join(
-            f"{getattr(p, 'name', '<unknown>')} "
-            f"({getattr(p, 'cpu_percent', 0.0):.0f}% {metric})"
+            f"{getattr(p, 'name', '<unknown>')} ({getattr(p, 'cpu_percent', 0.0):.0f}% {metric})"
             for p in consumers
         )
         out += _kv("Top CPU processes", listed)
@@ -409,9 +396,7 @@ def build_report(
 
     if sample is not None:
         out += format_live_sample(sample)
-    out += format_static_checks(
-        profile, system_state, process_gpu, game_running=game_running
-    )
+    out += format_static_checks(profile, system_state, process_gpu, game_running=game_running)
     out += _heading("Findings")
     out += format_findings(
         findings, unobserved_inputs(sample, process_gpu, game_running=game_running)
@@ -474,7 +459,8 @@ def _gather_system_state(process_peaks: list[ProcessInfo] | None = None) -> Simp
     battery = get_battery_state()
     plan = get_power_plan()
     consumers = (
-        top_consumers(5, processes=list_processes(measure_cpu=True)) if process_peaks is None
+        top_consumers(5, processes=list_processes(measure_cpu=True))
+        if process_peaks is None
         else process_peaks[:5]
     )
     if battery is None:
@@ -525,13 +511,15 @@ def collect_diagnosis(profile: GameProfile, symptom: Symptom) -> Diagnosis:
     if sample is not None and sample.process_peaks is not None:
         game_name = Path(profile.exe_path).name.casefold()
         process_peaks = [
-            p for p in sample.process_peaks
+            p
+            for p in sample.process_peaks
             if p.pid not in (0, pid) and p.name.casefold() != game_name
         ]
     system_state = _gather_system_state(process_peaks)
     gpu = get_gpu_state_or_unavailable()
     sensors = (
-        read_sensors() if sample is None or sample.hwinfo_available
+        read_sensors()
+        if sample is None or sample.hwinfo_available
         else SensorSnapshot.unavailable()
     )
 
@@ -573,9 +561,11 @@ def run_diagnose(game_name: str, symptom: Symptom | None = None) -> int:
     )
 
     # Print before saving: a full disk must not cost the user the diagnosis.
-    sys.stdout.write(format_static_checks(
-        profile, diagnosis.system_state, diagnosis.process_gpu, game_running=game_running
-    ))
+    sys.stdout.write(
+        format_static_checks(
+            profile, diagnosis.system_state, diagnosis.process_gpu, game_running=game_running
+        )
+    )
     sys.stdout.write(_heading("Findings"))
     sys.stdout.write(
         format_findings(

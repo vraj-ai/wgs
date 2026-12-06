@@ -5,7 +5,7 @@
 Third-party open-source binary. **Not a secret.** Bundled deliberately so that
 `wgo` can read and write NVIDIA Driver Settings Registry (DRS) entries without
 requiring the user to install anything from NuGet — see
-[ADR 0003](../../../CONTEXT/adr/0003-nvidia-settings-via-nvapiwrapper-pythonnet.md).
+ADR 0003.
 
 | Field | Value |
 | --- | --- |

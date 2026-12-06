@@ -33,9 +33,7 @@ class PowerPlan:
     name: str
 
 
-_POWERCFG_RE = re.compile(
-    r"GUID:\s*([0-9a-fA-F-]{36})\s*\(([^)]+)\)"
-)
+_POWERCFG_RE = re.compile(r"GUID:\s*([0-9a-fA-F-]{36})\s*\(([^)]+)\)")
 
 
 def get_battery_state() -> BatteryState | None:
@@ -63,8 +61,7 @@ def _read_plans(command: str) -> list[PowerPlan]:
     if result.returncode:
         return []
     return [
-        PowerPlan(guid.lower(), name.strip())
-        for guid, name in _POWERCFG_RE.findall(result.stdout)
+        PowerPlan(guid.lower(), name.strip()) for guid, name in _POWERCFG_RE.findall(result.stdout)
     ]
 
 

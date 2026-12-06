@@ -23,7 +23,9 @@ def running_game(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "SNAPSHOT_PATH", home / "last_apply_snapshot.json")
     profile = GameProfile(name="Sample Game", exe_path=str(tmp_path / "game.exe"))
     save_profiles([profile])
-    monkeypatch.setattr("wgo.detection.matching_executables", lambda names: [(42, profile.exe_path)])
+    monkeypatch.setattr(
+        "wgo.detection.matching_executables", lambda names: [(42, profile.exe_path)]
+    )
     monkeypatch.setattr(reporter, "get_process_gpu", lambda pid: "igpu")
     gpu = replace(GpuState.unavailable(), name="RTX 3070", utilization_pct=30, available=True)
     for reader in (reporter, sampler):
@@ -71,7 +73,9 @@ def test_cli_preview_chooses_an_installed_performance_plan_for_balanced_ac(
 
     def powercfg(args, **kwargs):
         assert args == ["powercfg", "/list"]
-        return CompletedProcess(args, 0, stdout=f"Power Scheme GUID: {high_guid} (High performance)")
+        return CompletedProcess(
+            args, 0, stdout=f"Power Scheme GUID: {high_guid} (High performance)"
+        )
 
     monkeypatch.setattr("wgo.system.power.subprocess.run", powercfg)
     monkeypatch.setattr(reporter, "get_power_plan", lambda: balanced)
@@ -106,10 +110,13 @@ def test_cli_preview_resolves_cap_from_user_or_saved_target(
     assert not config.SNAPSHOT_PATH.exists()
 
 
-@pytest.mark.parametrize("menu_choice, expected_args", [
-    ("3", 'apply --symptom fps-low -- "Sample Game"'),
-    ("4", "revert"),
-])
+@pytest.mark.parametrize(
+    "menu_choice, expected_args",
+    [
+        ("3", 'apply --symptom fps-low -- "Sample Game"'),
+        ("4", "revert"),
+    ],
+)
 def test_menu_relaunches_the_selected_operation_via_the_installed_module(
     running_game, monkeypatch, menu_choice, expected_args
 ):
